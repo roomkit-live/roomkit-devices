@@ -1,0 +1,15 @@
+[package]
+name = "roomkit-audio-driver"
+version = "0.1.0"
+edition = "2024"
+description = "The RoomKit audio driver for macOS (an AudioServerPlugIn): the RoomKit Microphone."
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-audio = "0.3"
+objc2-core-audio-types = "0.3"
+objc2-core-foundation = "0.3"

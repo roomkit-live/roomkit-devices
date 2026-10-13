@@ -1,0 +1,14 @@
+[package]
+name = "roomkit-devices-py"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.29.3", features = ["abi3-py312"] }
+roomkit-devices = { version = "0.1.0", path = "../roomkit-devices" }
