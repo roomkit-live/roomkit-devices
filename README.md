@@ -14,6 +14,19 @@ threads, outside Python's GIL. macOS first.
 | Virtual microphone | ✅ RoomKit audio driver (AudioServerPlugIn) | planned: PipeWire source | planned: driver |
 | Virtual camera | planned: CoreMediaIO Camera Extension | planned: v4l2loopback | planned: `MFCreateVirtualCamera` |
 
+## Install
+
+On an Apple silicon Mac with Python 3.12 or later, install the prebuilt wheel. Capturing
+an application's sound requires macOS 14.2 or later.
+
+```bash
+python -m pip install 'roomkit-devices @ https://github.com/roomkit-live/roomkit-devices/releases/download/v0.1.0/roomkit_devices-0.1.0-cp312-abi3-macosx_11_0_arm64.whl'
+```
+
+RoomKit Microphone also needs the system audio driver. Download the **Source code** archive
+from the [v0.1.0 release](https://github.com/roomkit-live/roomkit-devices/releases/tag/v0.1.0)
+and follow [Installing the driver](#installing-the-driver).
+
 ## Hear an application
 
 ```python
@@ -73,6 +86,12 @@ with rd.VirtualMicrophone() as mic:  # 48 kHz mono inside; any rate in
 - With nothing queued, the microphone is silent; nothing a past run left behind comes out.
 - `rd.virtual_microphone_installed()` says whether the driver is there; without it, `start()`
   raises `NotInstalledError`.
+- `rd.list_virtual_microphone_apps()` lists the processes recording from RoomKit Microphone:
+  the calls it speaks into (for a web call, the browser's audio helper, its `app_bundle_id`
+  the browser). The call to hear is found there, never picked.
+- `rd.virtual_microphone_name()` is the microphone's name as the system shows it, read from the
+  device (`None` without the driver): match device lists against it, never a copy of the name
+  — an app hides it from its own microphones, where it would hear itself.
 
 ### Your voice too: passthrough
 
@@ -86,10 +105,16 @@ microphone, so relay it: `VirtualMicrophone(passthrough=True)` mixes the default
 - `mic.passthrough_muted = True` silences you, not the assistant — a call's own mute button
   silences both.
 - RoomKit Microphone can never relay itself (it refuses when it is the default input).
+- RoomKit Microphone carries the sum of everything played into it: an app can keep a relay
+  open (`VirtualMicrophone(passthrough=True)`, nothing written) so the call hears you between
+  sessions, and open another `VirtualMicrophone` for the assistant's voice.
 - If the assistant also plays on your speakers, your microphone hears it and the call gets it
   twice: wear headphones, or keep the assistant's voice off the speakers.
 
 ### Installing the driver
+
+Open Terminal in the extracted source directory. Building the driver requires Rust with Cargo
+and the Xcode Command Line Tools.
 
 ```bash
 scripts/driver.sh install     # builds, then copies to /Library/Audio/Plug-Ins/HAL (admin)
@@ -101,6 +126,36 @@ The driver publishes two devices on one clock: the microphone, and a hidden outp
 "RoomKit Microphone Feed" — that the library plays into and the microphone plays back. Hidden,
 the feed stays out of every device list. The local build is signed for this Mac only
 (ad hoc); a release needs a Developer ID signature and notarization.
+
+## Join a call with RoomKit
+
+`roomkit_devices.call.CallAudioBackend` is a RoomKit `VoiceBackend` for both voice modes (a
+`VoiceChannel`, a realtime channel's transport). Install the wheel with its `call` extra
+to include `roomkit[local-audio]`.
+
+```bash
+python -m pip install 'roomkit-devices[call] @ https://github.com/roomkit-live/roomkit-devices/releases/download/v0.1.0/roomkit_devices-0.1.0-cp312-abi3-macosx_11_0_arm64.whl'
+```
+
+```python
+from roomkit_devices.call import CallAudioBackend
+
+backend = CallAudioBackend(app_bundle_ids=["us.zoom.xos"], output_sample_rate=24000)
+```
+
+- The assistant hears the call application (the other participants) and the person's
+  microphone, mixed; it speaks into RoomKit Microphone, the person's voice relayed
+  (`passthrough=False` when the host keeps its own relay open).
+- `set_input_muted` mutes the person for the assistant, which still hears the call; the call
+  still hears them too (`backend.microphone.passthrough_muted` mutes them there).
+- An interruption (`cancel_audio`, `interrupt`) silences it at once. In a VoiceChannel,
+  `send_audio` returns once the call has heard the reply. In realtime it queues each chunk,
+  waiting for space if the playback worker is already 64 chunks behind.
+- The person hears it too: its voice also plays on their output (`monitor=True`, an output
+  device, or `False`), cut with the call's on an interruption.
+- In headphones the microphone never hears it: the backend reports `NATIVE_AEC` — no
+  pipeline AEC, no half-duplex, no window after each reply where speech is dropped. On
+  speakers the microphone hears it and the call's own audio: wear headphones.
 
 ## Development
 
@@ -132,18 +187,17 @@ crates/roomkit-devices/      the Rust library (usable from Rust directly: luge-d
                              the feed player
 crates/roomkit-audio-driver/ the macOS audio driver (AudioServerPlugIn, a cdylib) + Info.plist
 crates/roomkit-devices-py/   PyO3 binding → roomkit_devices._native
-python/roomkit_devices/      the Python package (re-exports, asyncio helper, stubs)
+python/roomkit_devices/      the Python package (re-exports, asyncio helper, stubs,
+                             call.py: the RoomKit backend)
 scripts/driver.sh            build, install, uninstall the driver
 ```
 
 ## Next
 
-1. **RoomKit backends** — a capture source for application audio and a voice output to the
-   virtual microphone, as an optional RoomKit extra: an assistant joins a call end to end.
-2. **Virtual camera (macOS)** — a CoreMediaIO Camera Extension fed through its sink stream,
+1. **Virtual camera (macOS)** — a CoreMediaIO Camera Extension fed through its sink stream,
    activated by a small signed helper app ("RoomKit Devices.app") that also installs the
    audio driver. Needs an Apple Developer ID.
-3. Linux (PipeWire, v4l2loopback), then Windows.
+2. Linux (PipeWire, v4l2loopback), then Windows.
 
 ## Known gaps
 

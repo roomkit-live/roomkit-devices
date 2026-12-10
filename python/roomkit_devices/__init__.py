@@ -18,7 +18,9 @@ from roomkit_devices._native import (
     audio_capture_permission,
     list_audio_apps,
     list_input_devices,
+    list_virtual_microphone_apps,
     virtual_microphone_installed,
+    virtual_microphone_name,
 )
 from roomkit_devices.aio import frames
 
@@ -36,5 +38,7 @@ __all__ = [
     "frames",
     "list_audio_apps",
     "list_input_devices",
+    "list_virtual_microphone_apps",
     "virtual_microphone_installed",
+    "virtual_microphone_name",
 ]

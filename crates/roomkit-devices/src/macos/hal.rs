@@ -31,9 +31,16 @@ pub(super) fn check(call: &'static str, status: i32) -> Result<()> {
 }
 
 pub(super) fn global(selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+    scoped(selector, kAudioObjectPropertyScopeGlobal)
+}
+
+pub(super) fn scoped(
+    selector: AudioObjectPropertySelector,
+    scope: AudioObjectPropertyScope,
+) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress {
         mSelector: selector,
-        mScope: kAudioObjectPropertyScopeGlobal,
+        mScope: scope,
         mElement: kAudioObjectPropertyElementMain,
     }
 }
@@ -141,11 +148,7 @@ pub(super) fn stream_format(
     device: AudioObjectID,
     scope: AudioObjectPropertyScope,
 ) -> Result<Option<AudioStreamBasicDescription>> {
-    let address = AudioObjectPropertyAddress {
-        mSelector: kAudioDevicePropertyStreams,
-        mScope: scope,
-        mElement: kAudioObjectPropertyElementMain,
-    };
+    let address = scoped(kAudioDevicePropertyStreams, scope);
     // SAFETY: the property is a list of AudioObjectIDs.
     let streams: Vec<AudioObjectID> = unsafe { get_list(device, address, "device streams")? };
     let Some(stream) = streams.first() else {

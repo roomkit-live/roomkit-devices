@@ -20,8 +20,7 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyClass;
 use objc2_core_audio::{
     AudioDeviceCreateIOProcID, AudioDeviceDestroyIOProcID, AudioDeviceIOProcID, AudioDeviceStart,
-    AudioDeviceStop, AudioHardwareCreateAggregateDevice, AudioHardwareCreateProcessTap,
-    AudioHardwareDestroyAggregateDevice, AudioHardwareDestroyProcessTap,
+    AudioDeviceStop, AudioHardwareCreateAggregateDevice, AudioHardwareDestroyAggregateDevice,
     AudioObjectAddPropertyListener, AudioObjectID, AudioObjectPropertyAddress,
     AudioObjectRemovePropertyListener, AudioObjectSetPropertyData, CATapDescription,
     CATapMuteBehavior, kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyElementMain,
@@ -37,7 +36,7 @@ use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSObject, NSString, NSUU
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use super::hal::{
-    SYSTEM_OBJECT, check, get, get_string, global, host_time_now, host_time_to_ns, timebase,
+    SYSTEM_OBJECT, check, get, get_string, global, host_time_now, host_time_to_ns, lookup, timebase,
 };
 use super::processes::audio_processes;
 use crate::capture::{CaptureConfig, CaptureTarget, ProcessRef, select};
@@ -80,13 +79,29 @@ impl Shared {
     }
 }
 
+// Resolve the 14.2 entry points only when opening a tap. The microphone and the
+// Python extension can still load on earlier systems.
+type CreateTap = unsafe extern "C-unwind" fn(&CATapDescription, *mut AudioObjectID) -> i32;
+type DestroyTap = unsafe extern "C-unwind" fn(AudioObjectID) -> i32;
+
+fn tap_functions() -> Option<(CreateTap, DestroyTap)> {
+    AnyClass::get(c"CATapDescription")?;
+    let create = lookup(None, c"AudioHardwareCreateProcessTap")?;
+    let destroy = lookup(None, c"AudioHardwareDestroyProcessTap")?;
+    // SAFETY: these signatures match Core Audio's AudioHardwareTapping.h.
+    unsafe {
+        Some((
+            std::mem::transmute::<*mut c_void, CreateTap>(create.as_ptr()),
+            std::mem::transmute::<*mut c_void, DestroyTap>(destroy.as_ptr()),
+        ))
+    }
+}
+
 impl TapCapture {
     pub(crate) fn start(config: CaptureConfig) -> Result<Self> {
-        if AnyClass::get(c"CATapDescription").is_none() {
-            return Err(Error::Unsupported(
-                "application audio capture before macOS 14.2",
-            ));
-        }
+        let (create_tap, destroy_tap) = tap_functions().ok_or(Error::Unsupported(
+            "application audio capture before macOS 14.2",
+        ))?;
         timebase();
         let own_pid = std::process::id() as i32;
         let exclusive = matches!(config.target, CaptureTarget::System { .. });
@@ -110,9 +125,9 @@ impl TapCapture {
         let mut tap: AudioObjectID = 0;
         // SAFETY: a valid description and out-parameter.
         check("AudioHardwareCreateProcessTap", unsafe {
-            AudioHardwareCreateProcessTap(Some(&description), &mut tap)
+            create_tap(&description, &mut tap)
         })?;
-        running.tap = Some(tap);
+        running.tap = Some((tap, destroy_tap));
 
         // SAFETY: the property is an AudioStreamBasicDescription.
         let format: AudioStreamBasicDescription =
@@ -267,7 +282,7 @@ impl Drop for TapCapture {
 
 /// The OS resources of a running capture, released in an order that matters.
 struct Running {
-    tap: Option<AudioObjectID>,
+    tap: Option<(AudioObjectID, DestroyTap)>,
     aggregate: Option<AudioObjectID>,
     io_proc: AudioDeviceIOProcID,
     started: bool,
@@ -336,8 +351,8 @@ impl Drop for Running {
             if let Some(aggregate) = self.aggregate {
                 AudioHardwareDestroyAggregateDevice(aggregate);
             }
-            if let Some(tap) = self.tap {
-                AudioHardwareDestroyProcessTap(tap);
+            if let Some((tap, destroy_tap)) = self.tap {
+                destroy_tap(tap);
             }
             if !self.rt.is_null() {
                 drop(Box::from_raw(self.rt));

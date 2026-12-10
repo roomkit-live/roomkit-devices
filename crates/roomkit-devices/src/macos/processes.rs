@@ -5,13 +5,14 @@ use std::sync::OnceLock;
 
 use objc2::rc::autoreleasepool;
 use objc2_core_audio::{
-    AudioObjectID, kAudioHardwarePropertyProcessObjectList, kAudioProcessPropertyBundleID,
+    AudioObjectID, kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeInput,
+    kAudioProcessPropertyBundleID, kAudioProcessPropertyDevices,
     kAudioProcessPropertyIsRunningInput, kAudioProcessPropertyIsRunningOutput,
     kAudioProcessPropertyPID,
 };
 use objc2_foundation::{NSBundle, NSString};
 
-use super::hal::{SYSTEM_OBJECT, get, get_list, get_string, global, lookup};
+use super::hal::{SYSTEM_OBJECT, get, get_list, get_string, global, lookup, scoped};
 use crate::capture::ProcessRef;
 use crate::{AudioApp, Result};
 
@@ -23,14 +24,7 @@ pub(crate) struct AudioProcess {
 }
 
 pub(crate) fn audio_processes() -> Result<Vec<AudioProcess>> {
-    // SAFETY: the property is an array of AudioObjectID.
-    let objects: Vec<AudioObjectID> = unsafe {
-        get_list(
-            SYSTEM_OBJECT,
-            global(kAudioHardwarePropertyProcessObjectList),
-            "process list",
-        )?
-    };
+    let objects = process_objects()?;
     // A process may exit between the list and its properties: leave it out.
     Ok(autoreleasepool(|_| {
         objects
@@ -74,9 +68,46 @@ fn describe(object_id: AudioObjectID) -> Result<AudioProcess> {
 }
 
 pub(crate) fn list_audio_apps() -> Result<Vec<AudioApp>> {
-    Ok(audio_processes()?
-        .into_iter()
-        .map(|p| AudioApp {
+    Ok(audio_processes()?.into_iter().map(AudioApp::from).collect())
+}
+
+fn process_objects() -> Result<Vec<AudioObjectID>> {
+    // SAFETY: the property is an array of AudioObjectID.
+    unsafe {
+        get_list(
+            SYSTEM_OBJECT,
+            global(kAudioHardwarePropertyProcessObjectList),
+            "process list",
+        )
+    }
+}
+
+/// The processes that have `device` open for input — the calls RoomKit Microphone speaks into,
+/// for its device. This process is left out. Only those are described: cheap enough to poll.
+pub(crate) fn recording_from(device: AudioObjectID) -> Result<Vec<AudioApp>> {
+    let own_pid = std::process::id() as i32;
+    let objects = process_objects()?;
+    Ok(autoreleasepool(|_| {
+        objects
+            .into_iter()
+            .filter(|&id| input_devices(id).contains(&device))
+            .filter_map(|id| describe(id).ok())
+            .filter(|p| p.process.pid != own_pid)
+            .map(AudioApp::from)
+            .collect()
+    }))
+}
+
+/// The devices a process has open for input; none when it has exited since.
+fn input_devices(process: AudioObjectID) -> Vec<AudioObjectID> {
+    let address = scoped(kAudioProcessPropertyDevices, kAudioObjectPropertyScopeInput);
+    // SAFETY: the property is an array of AudioObjectID.
+    unsafe { get_list(process, address, "process input devices") }.unwrap_or_default()
+}
+
+impl From<AudioProcess> for AudioApp {
+    fn from(p: AudioProcess) -> Self {
+        AudioApp {
             name: process_name(p.process.pid),
             pid: p.process.pid,
             bundle_id: p.process.bundle_id,
@@ -84,8 +115,8 @@ pub(crate) fn list_audio_apps() -> Result<Vec<AudioApp>> {
             app_bundle_id: p.process.app_bundle_id,
             is_playing: p.is_playing,
             is_recording: p.is_recording,
-        })
-        .collect())
+        }
+    }
 }
 
 /// The app a helper works for: WebKit's GPU process plays for Safari or a Tauri app, Chrome's
@@ -152,6 +183,11 @@ mod tests {
     #[test]
     fn a_process_outside_an_app_has_no_bundle() {
         assert_eq!(bundle_id_of(1), None); // launchd
+    }
+
+    #[test]
+    fn nothing_records_from_an_unknown_device() {
+        assert_eq!(recording_from(0).unwrap(), Vec::new());
     }
 
     #[test]

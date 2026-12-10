@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use crate::{Error, Result};
+use crate::{AudioApp, Error, Result};
 
 #[cfg(target_os = "macos")]
 use crate::macos::microphone::FeedPlayer as Platform;
@@ -87,6 +87,33 @@ pub fn virtual_microphone_installed() -> bool {
     #[cfg(not(target_os = "macos"))]
     {
         false
+    }
+}
+
+/// RoomKit Microphone's name as the system shows it (in a call's device list, in PortAudio's),
+/// read from the device itself; `None` without the driver. Match devices by it, never by a
+/// copy of the name.
+pub fn virtual_microphone_name() -> Result<Option<String>> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::macos::microphone::name()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(None)
+    }
+}
+
+/// The processes recording from RoomKit Microphone right now: the calls it speaks into (a
+/// browser's audio helper for a web call). Empty when no app has chosen it as its microphone.
+pub fn list_virtual_microphone_apps() -> Result<Vec<AudioApp>> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::macos::microphone::apps()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(Error::Unsupported("a virtual microphone"))
     }
 }
 

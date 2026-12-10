@@ -578,6 +578,24 @@ fn list_audio_apps(py: Python<'_>) -> PyResult<Vec<AudioApp>> {
     Ok(apps.into_iter().map(AudioApp).collect())
 }
 
+/// RoomKit Microphone's name as the system shows it (in a call's device list, in
+/// sounddevice's), read from the device itself; ``None`` without the driver. Match devices by
+/// it, never by a copy of the name.
+#[pyfunction]
+fn virtual_microphone_name(py: Python<'_>) -> PyResult<Option<String>> {
+    py.detach(core::virtual_microphone_name).map_err(to_py)
+}
+
+/// The processes recording from RoomKit Microphone right now: the calls it speaks into (a
+/// browser's audio helper for a web call). Raises ``NotInstalledError`` without the driver.
+#[pyfunction]
+fn list_virtual_microphone_apps(py: Python<'_>) -> PyResult<Vec<AudioApp>> {
+    let apps = py
+        .detach(core::list_virtual_microphone_apps)
+        .map_err(to_py)?;
+    Ok(apps.into_iter().map(AudioApp).collect())
+}
+
 /// ``"granted"``, ``"denied"``, ``"not_determined"`` or ``"unknown"``: whether captures will
 /// hear anything. Without it, macOS delivers silence rather than an error.
 #[pyfunction]
@@ -606,5 +624,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(audio_capture_permission, m)?)?;
     m.add_function(wrap_pyfunction!(virtual_microphone_installed, m)?)?;
     m.add_function(wrap_pyfunction!(list_input_devices, m)?)?;
+    m.add_function(wrap_pyfunction!(list_virtual_microphone_apps, m)?)?;
+    m.add_function(wrap_pyfunction!(virtual_microphone_name, m)?)?;
     Ok(())
 }

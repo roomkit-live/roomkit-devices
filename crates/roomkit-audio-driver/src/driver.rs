@@ -644,13 +644,13 @@ unsafe extern "C" fn start_io(driver: DriverRef, device: AudioObjectID, _client:
         let Ok(mut io) = DRIVER.io.lock() else {
             return kAudioHardwareUnspecifiedError;
         };
-        if io.iter().all(|clients| *clients == 0) {
+        let new_timeline = io.iter().all(|clients| *clients == 0);
+        if new_timeline {
             // SAFETY: no arguments.
             DRIVER.clock.restart(unsafe { mach_absolute_time() });
-            DRIVER.loopback.reset();
         }
-        if device == Device::Feed && io[slot(device)] == 0 {
-            DRIVER.loopback.feed_started();
+        if new_timeline || (device == Device::Feed && io[slot(device)] == 0) {
+            DRIVER.loopback.reset();
         }
         io[slot(device)] += 1;
         0

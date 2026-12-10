@@ -6,6 +6,9 @@ checks the refusal runs instead.
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 import threading
 import time
 
@@ -131,3 +134,49 @@ def test_relays_the_default_input_and_mutes_it_alone() -> None:
 def test_without_passthrough_there_is_no_relay() -> None:
     with rd.VirtualMicrophone() as mic:
         assert mic.passthrough_device is None
+
+
+@pytest.mark.skipif(installed, reason="the driver is installed")
+def test_without_the_driver_no_app_can_record_from_it() -> None:
+    assert rd.virtual_microphone_name() is None
+    with pytest.raises(rd.NotInstalledError):
+        rd.list_virtual_microphone_apps()
+
+
+@needs_driver
+def test_its_name_is_read_from_the_device() -> None:
+    assert rd.virtual_microphone_name() == "RoomKit Microphone"  # the driver's (model.rs)
+
+
+# Another process records from RoomKit Microphone, as a call does; this one is never listed.
+_RECORDER = """
+import sys
+import sounddevice as sd
+with sd.InputStream(device=sys.argv[1], channels=1, samplerate=48000):
+    print("recording", flush=True)
+    sys.stdin.read()
+"""
+
+
+@needs_driver
+def test_lists_the_apps_recording_from_it() -> None:
+    name = rd.virtual_microphone_name()
+    assert name
+    recorder = subprocess.Popen(
+        [sys.executable, "-c", _RECORDER, name],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    sd = pytest.importorskip("sounddevice")
+    try:
+        assert recorder.stdout is not None and recorder.stdout.readline() == "recording\n"
+        own = sd.InputStream(device=name, channels=1, samplerate=48000)
+        with own:
+            pids = {app.pid for app in rd.list_virtual_microphone_apps()}
+        assert recorder.pid in pids
+        assert os.getpid() not in pids  # this process is no call
+    finally:
+        recorder.communicate("", timeout=10)
+    time.sleep(0.2)
+    assert recorder.pid not in {app.pid for app in rd.list_virtual_microphone_apps()}

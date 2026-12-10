@@ -33,7 +33,8 @@ cargo run --example mic_loopback                # RoomKit Microphone end to end 
 - `crates/roomkit-devices-py` — PyO3 0.29 (`Python::detach` releases the GIL), abi3-py312,
   module `roomkit_devices._native`.
 - `python/roomkit_devices` — re-exports, `aio.frames()`, `_native.pyi` (keep it in step with
-  the binding).
+  the binding), `call.py` — `CallAudioBackend`, the RoomKit backend. It imports roomkit, so
+  `__init__` never imports it; tests run it against fake devices (`tests/test_call.py`).
 
 ## Rules
 

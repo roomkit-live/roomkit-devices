@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
+from unittest.mock import Mock
 
 import pytest
 
@@ -93,3 +95,33 @@ async def test_async_frames_end_with_the_capture() -> None:
             if received == 3:
                 capture.stop()  # the frames already captured still come out, then the end
     assert received >= 3
+
+
+async def test_full_async_queue_delivers_the_last_frame_then_eof() -> None:
+    first, last = Mock(spec=rd.AudioFrame), Mock(spec=rd.AudioFrame)
+    resume, eof = threading.Event(), threading.Event()
+    reader_threads: list[threading.Thread] = []
+    remaining = iter([first, last])
+
+    def read(timeout: float) -> rd.AudioFrame:
+        frame = next(remaining, None)
+        if frame is None:
+            reader_threads.append(threading.current_thread())
+            eof.set()
+            raise EOFError
+        if frame is last:
+            assert resume.wait(2)
+        return frame
+
+    capture = Mock(spec=rd.AppAudioCapture)
+    capture.read.side_effect = read
+    stream = rd.frames(capture, max_queued=1)
+    async with asyncio.timeout(3):
+        assert await anext(stream) is first
+        resume.set()
+        assert await asyncio.to_thread(eof.wait, 2)
+        # The EOF callback must have been scheduled while the final frame is still queued.
+        await asyncio.to_thread(reader_threads[0].join)
+        assert await anext(stream) is last
+        with pytest.raises(StopAsyncIteration):
+            await anext(stream)

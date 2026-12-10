@@ -20,11 +20,12 @@ async def frames(capture: AppAudioCapture, *, max_queued: int = 100) -> AsyncIte
     frame to the event loop. Leaving the loop early stops that thread, not the capture.
     """
     loop = asyncio.get_running_loop()
-    queue: asyncio.Queue[AudioFrame | None] = asyncio.Queue(maxsize=max_queued)
+    # Keep a separate slot for EOF, so even the last buffered frame is delivered.
+    queue: asyncio.Queue[AudioFrame | None] = asyncio.Queue()
     done = threading.Event()
 
     def deliver(item: AudioFrame | None) -> None:
-        if item is not None and queue.full():
+        if item is not None and 0 < max_queued <= queue.qsize():
             # The consumer is behind: lose the oldest frame, as the capture itself would.
             queue.get_nowait()
         queue.put_nowait(item)

@@ -17,8 +17,16 @@ classifiers = [
     "Topic :: Multimedia :: Sound/Audio :: Capture/Recording",
 ]
 
+[project.optional-dependencies]
+call = ["roomkit[local-audio]>=0.100"]
+
+[project.urls]
+Repository = "https://github.com/roomkit-live/roomkit-devices"
+Releases = "https://github.com/roomkit-live/roomkit-devices/releases"
+
 [dependency-groups]
-dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.11"]
+# Exercise the optional RoomKit backend in the development environment.
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.11", "roomkit[local-audio]>=0.100"]
 
 [tool.maturin]
 manifest-path = "crates/roomkit-devices-py/Cargo.toml"

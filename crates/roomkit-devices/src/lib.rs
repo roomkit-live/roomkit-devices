@@ -22,5 +22,5 @@ pub use error::{Error, Result};
 pub use frame::AudioFrame;
 pub use microphone::{
     InputDevice, MicrophoneConfig, Passthrough, VirtualMicrophone, list_input_devices,
-    virtual_microphone_installed,
+    list_virtual_microphone_apps, virtual_microphone_installed, virtual_microphone_name,
 };

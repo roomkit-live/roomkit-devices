@@ -14,8 +14,8 @@ pub(crate) struct Loopback {
     ring: Box<[AtomicU32]>,
     frames: i64,
     channels: usize,
-    /// First frame time of the feed's current run, `NONE` until it writes.
-    from: AtomicI64,
+    /// Exact time of each slot, or NONE while it is empty or being overwritten.
+    times: Box<[AtomicI64]>,
     /// End of what the feed has written (exclusive), `NONE` before.
     to: AtomicI64,
 }
@@ -27,22 +27,16 @@ impl Loopback {
             ring: (0..len).map(|_| AtomicU32::new(0)).collect(),
             frames: i64::from(frames),
             channels: channels as usize,
-            from: AtomicI64::new(NONE),
+            times: (0..frames).map(|_| AtomicI64::new(NONE)).collect(),
             to: AtomicI64::new(NONE),
         }
     }
 
     /// Forgets everything: a new timeline is starting.
     pub(crate) fn reset(&self) {
-        for sample in &self.ring {
-            sample.store(0, Ordering::Relaxed);
+        for time in &self.times {
+            time.store(NONE, Ordering::Release);
         }
-        self.feed_started();
-    }
-
-    /// The feed starts a new run: what an earlier run left unread must not come out.
-    pub(crate) fn feed_started(&self) {
-        self.from.store(NONE, Ordering::Release);
         self.to.store(NONE, Ordering::Release);
     }
 
@@ -52,14 +46,15 @@ impl Loopback {
         if frames == 0 {
             return;
         }
-        if self.from.load(Ordering::Acquire) == NONE {
-            self.from.store(time, Ordering::Release);
-        }
         for (i, frame) in samples.chunks_exact(self.channels).enumerate() {
-            let base = self.slot(time + i as i64);
+            let t = time + i as i64;
+            let slot = t.rem_euclid(self.frames) as usize;
+            let base = slot * self.channels;
+            self.times[slot].store(NONE, Ordering::Relaxed);
             for (c, s) in frame.iter().enumerate() {
-                self.ring[base + c].store(s.to_bits(), Ordering::Relaxed);
+                self.ring[base + c].store(s.to_bits(), Ordering::Release);
             }
+            self.times[slot].store(t, Ordering::Release);
         }
         let end = time + frames;
         if self.to.load(Ordering::Acquire) < end {
@@ -70,26 +65,28 @@ impl Loopback {
     /// The microphone's audio for the frames from `time` (interleaved): what the feed wrote for
     /// them, silence for frames it did not write in its current run.
     pub(crate) fn read(&self, time: i64, out: &mut [f32]) {
-        let (from, to) = (
-            self.from.load(Ordering::Acquire),
-            self.to.load(Ordering::Acquire),
-        );
-        let first = from.max(to.saturating_sub(self.frames));
+        let to = self.to.load(Ordering::Acquire);
+        let first = to.saturating_sub(self.frames);
         for (i, frame) in out.chunks_exact_mut(self.channels).enumerate() {
             let t = time + i as i64;
-            if from == NONE || t < first || t >= to {
+            let slot = t.rem_euclid(self.frames) as usize;
+            let stamp = &self.times[slot];
+            if t < first || t >= to || stamp.load(Ordering::Acquire) != t {
                 frame.fill(0.0);
                 continue;
             }
-            let base = self.slot(t);
+            let base = slot * self.channels;
             for (c, s) in frame.iter_mut().enumerate() {
-                *s = f32::from_bits(self.ring[base + c].swap(0, Ordering::Relaxed));
+                *s = f32::from_bits(self.ring[base + c].load(Ordering::Acquire));
+            }
+            // A writer may have lapped us during the copy. Only consume this exact frame.
+            if stamp
+                .compare_exchange(t, NONE, Ordering::AcqRel, Ordering::Acquire)
+                .is_err()
+            {
+                frame.fill(0.0);
             }
         }
-    }
-
-    fn slot(&self, time: i64) -> usize {
-        time.rem_euclid(self.frames) as usize * self.channels
     }
 }
 
@@ -133,9 +130,17 @@ mod tests {
     fn a_new_feed_run_drops_what_the_last_left() {
         let loopback = Loopback::new(16, 1);
         loopback.write(0, &[0.1, 0.2]);
-        loopback.feed_started();
+        loopback.reset();
         loopback.write(4, &[0.7]);
         assert_eq!(read(&loopback, 0, 5), vec![0.0, 0.0, 0.0, 0.0, 0.7]);
+    }
+
+    #[test]
+    fn a_gap_after_wrap_is_silent() {
+        let loopback = Loopback::new(4, 2);
+        loopback.write(0, &[0.1; 8]);
+        loopback.write(5, &[0.5, -0.5]);
+        assert_eq!(read(&loopback, 3, 3), vec![0.1, 0.1, 0.0, 0.0, 0.5, -0.5]);
     }
 
     #[test]

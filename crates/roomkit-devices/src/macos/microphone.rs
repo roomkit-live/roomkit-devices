@@ -18,20 +18,23 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use objc2_core_audio::{AudioObjectID, kAudioObjectPropertyScopeOutput};
+use objc2_core_audio::{AudioObjectID, kAudioObjectPropertyName, kAudioObjectPropertyScopeOutput};
 use objc2_core_audio_types::{
     AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp, kAudioFormatFlagIsFloat,
     kAudioFormatFlagIsNonInterleaved, kAudioFormatLinearPCM,
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use super::hal::{IoProc, device_by_uid, stream_format};
+use super::hal::{IoProc, device_by_uid, get_string, global, stream_format};
 use super::passthrough::{MicMix, Relay, resolve};
+use super::processes;
 use crate::convert::FrameConverter;
 use crate::microphone::{MicrophoneConfig, Passthrough};
-use crate::{Error, Result};
+use crate::{AudioApp, Error, Result};
 
-/// The feed's UID, as `roomkit-audio-driver` publishes it (`model.rs`): keep them in step.
+/// RoomKit Microphone's UIDs, as `roomkit-audio-driver` publishes them (`model.rs`): keep
+/// them in step. Calls record from the microphone; this side plays into the feed.
+const MIC_UID: &str = "com.roomkit.devices.microphone";
 const FEED_UID: &str = "com.roomkit.devices.microphone.feed";
 const WHAT: &str = "RoomKit Microphone";
 /// How long `write` sleeps while the ring is full.
@@ -43,6 +46,19 @@ const CHUNK_MS: u32 = 10;
 
 pub(crate) fn installed() -> bool {
     matches!(device_by_uid(FEED_UID), Ok(Some(_)))
+}
+
+/// The microphone's name as the system shows it, `None` without the driver.
+pub(crate) fn name() -> Result<Option<String>> {
+    match device_by_uid(MIC_UID)? {
+        Some(device) => get_string(device, global(kAudioObjectPropertyName), "device name"),
+        None => Ok(None),
+    }
+}
+
+pub(crate) fn apps() -> Result<Vec<AudioApp>> {
+    let device = device_by_uid(MIC_UID)?.ok_or(Error::NotInstalled(WHAT))?;
+    processes::recording_from(device)
 }
 
 pub(crate) struct FeedPlayer {
