@@ -81,10 +81,11 @@ impl Shared {
 
 // Resolve the 14.2 entry points only when opening a tap. The microphone and the
 // Python extension can still load on earlier systems.
-type CreateTap = unsafe extern "C-unwind" fn(&CATapDescription, *mut AudioObjectID) -> i32;
-type DestroyTap = unsafe extern "C-unwind" fn(AudioObjectID) -> i32;
+pub(super) type CreateTap =
+    unsafe extern "C-unwind" fn(&CATapDescription, *mut AudioObjectID) -> i32;
+pub(super) type DestroyTap = unsafe extern "C-unwind" fn(AudioObjectID) -> i32;
 
-fn tap_functions() -> Option<(CreateTap, DestroyTap)> {
+pub(super) fn tap_functions() -> Option<(CreateTap, DestroyTap)> {
     AnyClass::get(c"CATapDescription")?;
     let create = lookup(None, c"AudioHardwareCreateProcessTap")?;
     let destroy = lookup(None, c"AudioHardwareDestroyProcessTap")?;
@@ -269,7 +270,8 @@ impl Running {
         *shared.matched() = selected.iter().map(|p| p.pid).collect();
 
         let uuid = autoreleasepool(|_| NSUUID::new().UUIDString().to_string());
-        let description = describe(&uuid, &objects, exclusive, mono);
+        let mute = CATapMuteBehavior::Unmuted;
+        let description = describe(&uuid, &objects, exclusive, mono, mute);
         let mut tap: AudioObjectID = 0;
         // SAFETY: a valid description and out-parameter.
         check("AudioHardwareCreateProcessTap", unsafe {
@@ -316,6 +318,7 @@ impl Running {
                 target: config.target.clone(),
                 exclusive,
                 mono,
+                mute,
                 own_pid,
                 objects,
             },
@@ -509,8 +512,9 @@ impl Worker {
         while !self.shared.stop.load(Ordering::Acquire) {
             if self.shared.retarget.swap(false, Ordering::AcqRel)
                 && let Some(retarget) = &mut self.retarget
+                && let Some(pids) = autoreleasepool(|_| retarget.update())
             {
-                autoreleasepool(|_| retarget.update(&self.shared));
+                *self.shared.matched() = pids;
             }
             while let Ok(stamp) = self.stamps.pop() {
                 let Ok(chunk) = self
@@ -553,28 +557,28 @@ impl Worker {
 }
 
 /// Keeps the tap's process list on its target.
-struct Retarget {
-    tap: AudioObjectID,
-    uuid: String,
-    target: CaptureTarget,
-    exclusive: bool,
-    mono: bool,
-    own_pid: i32,
-    objects: Vec<u32>,
+pub(super) struct Retarget {
+    pub(super) tap: AudioObjectID,
+    pub(super) uuid: String,
+    pub(super) target: CaptureTarget,
+    pub(super) exclusive: bool,
+    pub(super) mono: bool,
+    pub(super) mute: CATapMuteBehavior,
+    pub(super) own_pid: i32,
+    pub(super) objects: Vec<u32>,
 }
 
 impl Retarget {
-    /// Best effort: on failure the tap keeps the processes it had.
-    fn update(&mut self, shared: &Shared) {
-        let Ok(processes) = process_refs() else {
-            return;
-        };
+    /// Best effort: on failure the tap keeps the processes it had. The pids now matched, when
+    /// they changed.
+    pub(super) fn update(&mut self) -> Option<Vec<i32>> {
+        let processes = process_refs().ok()?;
         let selected = select(&self.target, &processes, self.own_pid);
         let objects: Vec<u32> = selected.iter().map(|p| p.object_id).collect();
         if objects == self.objects {
-            return;
+            return None;
         }
-        let description = describe(&self.uuid, &objects, self.exclusive, self.mono);
+        let description = describe(&self.uuid, &objects, self.exclusive, self.mono, self.mute);
         let value: *const CATapDescription = Retained::as_ptr(&description);
         // SAFETY: the property takes a CATapDescription pointer, retained by the HAL if kept.
         let status = unsafe {
@@ -587,24 +591,27 @@ impl Retarget {
                 NonNull::from(&value).cast(),
             )
         };
-        if status == 0 {
-            self.objects = objects;
-            *shared.matched() = selected.iter().map(|p| p.pid).collect();
+        if status != 0 {
+            return None;
         }
+        self.objects = objects;
+        Some(selected.iter().map(|p| p.pid).collect())
     }
 }
 
-fn process_refs() -> Result<Vec<ProcessRef>> {
+pub(super) fn process_refs() -> Result<Vec<ProcessRef>> {
     Ok(audio_processes()?.into_iter().map(|p| p.process).collect())
 }
 
-/// A private, unmuted tap: of `objects` (or of everything but them, when `exclusive`), mixed
-/// down to mono or stereo by Core Audio itself.
-fn describe(
+/// A private tap: of `objects` (or of everything but them, when `exclusive`), mixed down to
+/// mono or stereo by Core Audio itself. `mute` says whether the tapped processes still reach
+/// the speakers: a capture leaves them there (`Unmuted`).
+pub(super) fn describe(
     uuid: &str,
     objects: &[u32],
     exclusive: bool,
     mono: bool,
+    mute: CATapMuteBehavior,
 ) -> Retained<CATapDescription> {
     let numbers: Vec<Retained<NSNumber>> =
         objects.iter().map(|id| NSNumber::new_u32(*id)).collect();
@@ -630,14 +637,14 @@ fn describe(
             description.setUUID(&id);
         }
         description.setPrivate(true);
-        description.setMuteBehavior(CATapMuteBehavior::Unmuted);
+        description.setMuteBehavior(mute);
     }
     description
 }
 
 /// A private aggregate device holding only the tap: no sub-device, so opening it never opens
 /// a microphone (a Bluetooth headset would drop to its call profile).
-fn create_aggregate(tap_uid: &str) -> Result<AudioObjectID> {
+pub(super) fn create_aggregate(tap_uid: &str) -> Result<AudioObjectID> {
     autoreleasepool(|_| {
         let tap = dictionary(vec![("uid", string(tap_uid)), ("drift", number(1))]);
         let taps = NSArray::from_retained_slice(&[tap]);

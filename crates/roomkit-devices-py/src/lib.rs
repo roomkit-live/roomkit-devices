@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use pyo3::create_exception;
-use pyo3::exceptions::{PyEOFError, PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyEOFError, PyPermissionError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -34,6 +34,7 @@ fn to_py(err: core::Error) -> PyErr {
     match err {
         core::Error::Unsupported(_) => UnsupportedError::new_err(message),
         core::Error::NotInstalled(_) => NotInstalledError::new_err(message),
+        core::Error::NotPermitted(_) => PyPermissionError::new_err(message),
         core::Error::InvalidConfig(_) => PyValueError::new_err(message),
         core::Error::Closed => PyEOFError::new_err(message),
         core::Error::Os { .. } | core::Error::Stream(_) => DevicesError::new_err(message),
@@ -600,6 +601,101 @@ impl VirtualMicrophone {
     }
 }
 
+/// Lowers what other applications play while an assistant talks, and brings it back.
+#[pyclass(module = "roomkit_devices._native", name = "OutputDucker")]
+struct OutputDucker {
+    config: core::DuckingConfig,
+    inner: core::OutputDucker,
+}
+
+#[pymethods]
+impl OutputDucker {
+    /// Opens nothing yet: ``duck()`` does. ``level_db``: their level while lowered, below what
+    /// they play (−60 to 0). ``fade_ms``: how long the level takes to go down and come back.
+    /// ``exclude_bundle_ids`` / ``exclude_pids``: applications left as they are, beside this
+    /// process, which is never lowered.
+    #[new]
+    #[pyo3(signature = (*, level_db = -15.0, fade_ms = 300, exclude_bundle_ids = Vec::new(), exclude_pids = Vec::new()))]
+    fn new(
+        level_db: f32,
+        fade_ms: u32,
+        exclude_bundle_ids: Vec<String>,
+        exclude_pids: Vec<i32>,
+    ) -> PyResult<Self> {
+        let config = core::DuckingConfig {
+            level_db,
+            fade_ms,
+            exclude_bundle_ids,
+            exclude_pids,
+        };
+        let inner = core::OutputDucker::new(config.clone()).map_err(to_py)?;
+        Ok(Self { config, inner })
+    }
+
+    /// Lowers the other applications, fading down. Idempotent; a fade back up still under way
+    /// turns around. Raises ``PermissionError`` before lowering anything when macOS does not
+    /// let this app hear them, ``UnsupportedError`` before macOS 14.2.
+    fn duck(&self, py: Python<'_>) -> PyResult<()> {
+        py.detach(|| self.inner.duck()).map_err(to_py)
+    }
+
+    /// Fades the other applications back up, then lets them play directly again; returns
+    /// once done (the fade's length). Idempotent.
+    fn restore(&self, py: Python<'_>) {
+        py.detach(|| self.inner.restore());
+    }
+
+    /// Lets the other applications play directly again at once. Idempotent.
+    fn close(&self, py: Python<'_>) {
+        py.detach(|| self.inner.close());
+    }
+
+    /// Lowering them right now.
+    #[getter]
+    fn ducked(&self) -> bool {
+        self.inner.is_ducked()
+    }
+
+    /// The output their sound plays on while lowered (the default output, followed).
+    #[getter]
+    fn output_device(&self) -> Option<String> {
+        self.inner.output_device()
+    }
+
+    /// Why lowering stopped by itself (no output left to play them on), if it did.
+    #[getter]
+    fn error(&self) -> Option<String> {
+        self.inner.error()
+    }
+
+    /// How often their sound came late to the output (a click each time).
+    #[getter]
+    fn underflows(&self) -> u64 {
+        self.inner.underflows()
+    }
+
+    #[getter]
+    fn level_db(&self) -> f32 {
+        self.config.level_db
+    }
+
+    #[getter]
+    fn fade_ms(&self) -> u32 {
+        self.config.fade_ms
+    }
+
+    fn __enter__(slf: PyRef<'_, Self>, py: Python<'_>) -> PyResult<Py<Self>> {
+        slf.duck(py)?;
+        Ok(slf.into())
+    }
+
+    #[pyo3(signature = (*_exc))]
+    fn __exit__(&self, py: Python<'_>, _exc: &Bound<'_, pyo3::types::PyTuple>) -> bool {
+        self.restore(py);
+        false
+    }
+}
+
 /// The input devices a passthrough can relay: every one but RoomKit's own.
 #[pyfunction]
 fn list_input_devices(py: Python<'_>) -> PyResult<Vec<InputDevice>> {
@@ -663,6 +759,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("AppAudioCapture", py.get_type::<AudioCapture>())?;
     m.add_class::<VirtualMicrophone>()?;
     m.add_class::<InputDevice>()?;
+    m.add_class::<OutputDucker>()?;
     m.add_function(wrap_pyfunction!(list_audio_apps, m)?)?;
     m.add_function(wrap_pyfunction!(audio_capture_permission, m)?)?;
     m.add_function(wrap_pyfunction!(virtual_microphone_installed, m)?)?;

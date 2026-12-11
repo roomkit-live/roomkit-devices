@@ -305,7 +305,7 @@ pub(crate) struct MicMix {
 }
 
 impl MicMix {
-    fn new(
+    pub(super) fn new(
         ring: Consumer<f32>,
         rate: u32,
         channels: usize,

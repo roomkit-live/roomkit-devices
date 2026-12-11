@@ -8,12 +8,13 @@ use std::sync::OnceLock;
 use objc2::rc::Retained;
 use objc2_core_audio::{
     AudioDeviceCreateIOProcID, AudioDeviceDestroyIOProcID, AudioDeviceIOProc, AudioDeviceIOProcID,
-    AudioDeviceStart, AudioDeviceStop, AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize,
-    AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyScope,
-    AudioObjectPropertySelector, kAudioDevicePropertyStreams,
+    AudioDeviceStart, AudioDeviceStop, AudioHardwareIOProcStreamUsage, AudioObjectGetPropertyData,
+    AudioObjectGetPropertyDataSize, AudioObjectID, AudioObjectPropertyAddress,
+    AudioObjectPropertyScope, AudioObjectPropertySelector, AudioObjectSetPropertyData,
+    kAudioDevicePropertyIOProcStreamUsage, kAudioDevicePropertyStreams,
     kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyElementMain,
-    kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject, kAudioObjectUnknown,
-    kAudioStreamPropertyVirtualFormat,
+    kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput, kAudioObjectSystemObject,
+    kAudioObjectUnknown, kAudioStreamPropertyVirtualFormat,
 };
 use objc2_core_audio_types::AudioStreamBasicDescription;
 use objc2_foundation::NSString;
@@ -187,6 +188,31 @@ impl IoProc {
         state: T,
         callback: AudioDeviceIOProc,
     ) -> Result<Self> {
+        // SAFETY: passed on.
+        unsafe { Self::open(device, state, callback, false) }
+    }
+
+    /// Like [`start`](Self::start), with the device's input streams turned off for this
+    /// IOProc: playing to a headset never opens its microphone, so a Bluetooth one keeps its
+    /// music profile instead of dropping to its call profile.
+    ///
+    /// # Safety
+    /// As for [`start`](Self::start).
+    pub(super) unsafe fn start_output<T: Send>(
+        device: AudioObjectID,
+        state: T,
+        callback: AudioDeviceIOProc,
+    ) -> Result<Self> {
+        // SAFETY: passed on.
+        unsafe { Self::open(device, state, callback, true) }
+    }
+
+    unsafe fn open<T: Send>(
+        device: AudioObjectID,
+        state: T,
+        callback: AudioDeviceIOProc,
+        output_only: bool,
+    ) -> Result<Self> {
         unsafe fn free<T>(state: *mut c_void) {
             // SAFETY: allocated as a Box<T> in `start`.
             drop(unsafe { Box::from_raw(state.cast::<T>()) });
@@ -205,6 +231,9 @@ impl IoProc {
             AudioDeviceCreateIOProcID(device, callback, io.state, NonNull::from(&mut id))
         })?;
         io.id = id;
+        if output_only {
+            disable_inputs(device, id)?;
+        }
         // SAFETY: a created IOProc on this device.
         check("AudioDeviceStart", unsafe { AudioDeviceStart(device, id) })?;
         io.started = true;
@@ -226,6 +255,49 @@ impl Drop for IoProc {
             (self.free)(self.state);
         }
     }
+}
+
+/// Turns every input stream of `device` off for the IOProc `id`, before it starts.
+fn disable_inputs(device: AudioObjectID, id: AudioDeviceIOProcID) -> Result<()> {
+    let address = scoped(kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput);
+    // SAFETY: the property is a list of AudioObjectIDs.
+    let streams: Vec<AudioObjectID> = unsafe { get_list(device, address, "input streams")? };
+    if streams.is_empty() {
+        return Ok(());
+    }
+    let proc_ptr = id.map_or(ptr::null_mut(), |f| f as *mut c_void);
+    let (mut usage, size) = stream_usage(proc_ptr, streams.len());
+    // SAFETY: `usage` holds an AudioHardwareIOProcStreamUsage of `size` bytes.
+    check("IOProc stream usage", unsafe {
+        AudioObjectSetPropertyData(
+            device,
+            NonNull::from(&scoped(
+                kAudioDevicePropertyIOProcStreamUsage,
+                kAudioObjectPropertyScopeInput,
+            )),
+            0,
+            ptr::null(),
+            size,
+            NonNull::new_unchecked(usage.as_mut_ptr().cast::<c_void>()),
+        )
+    })
+}
+
+/// An `AudioHardwareIOProcStreamUsage` for `streams` streams, every one off: the IOProc, the
+/// count, then one flag per stream (a variable-length C struct). Its bytes, 8-aligned, and its
+/// size.
+fn stream_usage(io_proc: *mut c_void, streams: usize) -> (Vec<u64>, u32) {
+    let flags = std::mem::offset_of!(AudioHardwareIOProcStreamUsage, mStreamIsOn);
+    let count = std::mem::offset_of!(AudioHardwareIOProcStreamUsage, mNumberStreams);
+    let size = flags + streams * size_of::<u32>();
+    let mut words = vec![0u64; size.div_ceil(size_of::<u64>())];
+    let base = words.as_mut_ptr().cast::<u8>();
+    // SAFETY: both fields lie inside `words` (`size` bytes), at their C offsets.
+    unsafe {
+        base.cast::<*mut c_void>().write(io_proc);
+        base.add(count).cast::<u32>().write(streams as u32);
+    }
+    (words, size as u32)
 }
 
 /// A symbol looked up at run time, in `library` or in what is loaded already. For the private
@@ -296,5 +368,20 @@ mod tests {
         unsafe { libc::clock_gettime(libc::CLOCK_UPTIME_RAW, &mut ts) };
         let uptime = ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64;
         assert!(uptime.abs_diff(ns) < 5_000_000, "{uptime} vs {ns}");
+    }
+
+    #[test]
+    fn stream_usage_lays_out_the_c_struct() {
+        let marker = 0x1234_5678_9abc_def0_usize as *mut c_void;
+        let (words, size) = stream_usage(marker, 3);
+        // 8-byte pointer, 4-byte count, three 4-byte flags.
+        assert_eq!(size, 8 + 4 + 3 * 4);
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_ne_bytes()).collect();
+        assert_eq!(bytes[..8], (marker as usize).to_ne_bytes());
+        assert_eq!(bytes[8..12], 3u32.to_ne_bytes());
+        assert!(
+            bytes[12..size as usize].iter().all(|b| *b == 0),
+            "every stream off"
+        );
     }
 }

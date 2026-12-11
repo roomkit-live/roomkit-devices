@@ -100,3 +100,22 @@ def test_microphone_and_playing_app_have_independent_frames(tmp_path: Path) -> N
             player.wait()
         # Closing the application capture leaves the mic running.
         assert mic.read(timeout=0.5) is not None
+
+
+def test_ducks_and_restores_the_other_applications() -> None:
+    # What can be checked without ears: the tap and the replay open on the default output,
+    # and let go. Whether it sounds right: examples/duck.py, with music playing.
+    assert rd.audio_capture_permission() == "granted"
+    ducker = rd.OutputDucker(fade_ms=100)
+    ducker.duck()
+    try:
+        assert ducker.ducked
+        assert ducker.output_device
+        ducker.duck()  # idempotent
+        time.sleep(0.3)
+        assert ducker.error is None
+    finally:
+        started = time.monotonic()
+        ducker.restore()
+    assert not ducker.ducked
+    assert time.monotonic() - started < 1.0

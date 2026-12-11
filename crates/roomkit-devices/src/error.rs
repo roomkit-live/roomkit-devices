@@ -9,6 +9,10 @@ pub enum Error {
     #[error("{0} is not installed")]
     NotInstalled(&'static str),
 
+    /// The OS does not let this process do it (a privacy permission not granted).
+    #[error("{0}")]
+    NotPermitted(&'static str),
+
     /// An OS call returned an error status (Core Audio's `OSStatus` on macOS).
     #[error("{call} failed ({})", status_text(*.status))]
     Os { call: &'static str, status: i32 },

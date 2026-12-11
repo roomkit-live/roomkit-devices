@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from types import TracebackType
 from typing import Literal, Self
 
@@ -166,6 +167,52 @@ class VirtualMicrophone:
     def underruns(self) -> int: ...
     @property
     def device_format(self) -> tuple[int, int]: ...
+    def __enter__(self) -> Self: ...
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> Literal[False]: ...
+
+class OutputDucker:
+    """Lowers what other applications play while an assistant talks, and brings it back.
+
+    ``duck()`` takes every other application off the speakers (a muted process tap)
+    and plays it again ``level_db`` lower on the default output, fading over ``fade_ms``;
+    ``restore()`` fades back up and lets them play directly again. This process is never
+    lowered. Nothing stays lowered after the process: macOS releases the tap when it ends.
+    """
+
+    def __init__(
+        self,
+        *,
+        level_db: float = -15.0,
+        fade_ms: int = 300,
+        exclude_bundle_ids: Sequence[str] = (),
+        exclude_pids: Sequence[int] = (),
+    ) -> None: ...
+    def duck(self) -> None:
+        """Raises ``PermissionError`` before lowering anything when macOS does not let this app
+        hear other applications, ``UnsupportedError`` before macOS 14.2 or on another OS."""
+    def restore(self) -> None:
+        """Returns once the level is back (the fade's length)."""
+    def close(self) -> None:
+        """Lets them play directly again at once, without a fade."""
+    @property
+    def ducked(self) -> bool: ...
+    @property
+    def output_device(self) -> str | None:
+        """The output their sound plays on while lowered (the default output, followed)."""
+    @property
+    def error(self) -> str | None:
+        """Why lowering stopped by itself (no output left), if it did."""
+    @property
+    def underflows(self) -> int: ...
+    @property
+    def level_db(self) -> float: ...
+    @property
+    def fade_ms(self) -> int: ...
     def __enter__(self) -> Self: ...
     def __exit__(
         self,

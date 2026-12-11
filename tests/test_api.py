@@ -136,3 +136,21 @@ async def test_full_async_queue_delivers_the_last_frame_then_eof() -> None:
         assert await anext(stream) is last
         with pytest.raises(StopAsyncIteration):
             await anext(stream)
+
+
+@pytest.mark.parametrize("kwargs", [{"level_db": 1.0}, {"level_db": -61.0}, {"fade_ms": 5001}])
+def test_ducker_refuses_impossible_configs(kwargs: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        rd.OutputDucker(**kwargs)  # type: ignore[arg-type]
+
+
+def test_ducker_opens_nothing_until_it_ducks() -> None:
+    ducker = rd.OutputDucker(level_db=-20.0, fade_ms=100, exclude_bundle_ids=["us.zoom.xos"])
+    assert (ducker.level_db, ducker.fade_ms) == (-20.0, 100)
+    assert not ducker.ducked
+    assert ducker.output_device is None
+    assert ducker.error is None
+    assert ducker.underflows == 0
+    ducker.restore()  # harmless
+    ducker.close()
+    assert not ducker.ducked

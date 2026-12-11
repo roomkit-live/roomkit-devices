@@ -1,8 +1,9 @@
 """Desktop devices for an AI assistant.
 
 Hear what an application plays (a video call, without the music or the notifications), speak
-through RoomKit Microphone, a virtual input the call can pick, and — coming next — show through
-a virtual camera. One Rust core for every OS; macOS first.
+through RoomKit Microphone, a virtual input the call can pick, lower what other applications play
+while the assistant talks, and — coming next — show through a virtual camera. One Rust core
+for every OS; macOS first.
 """
 
 from roomkit_devices._native import (
@@ -13,6 +14,7 @@ from roomkit_devices._native import (
     DevicesError,
     InputDevice,
     NotInstalledError,
+    OutputDucker,
     UnsupportedError,
     VirtualMicrophone,
     __version__,
@@ -33,6 +35,7 @@ __all__ = [
     "DevicesError",
     "InputDevice",
     "NotInstalledError",
+    "OutputDucker",
     "UnsupportedError",
     "VirtualMicrophone",
     "__version__",
