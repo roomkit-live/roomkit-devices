@@ -1,8 +1,27 @@
 use std::time::Duration;
 
+/// The capture path that supplied the samples, including during silence and overlap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioSource {
+    LocalMicrophone,
+    ApplicationOutput,
+    SystemOutput,
+}
+
+impl AudioSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::LocalMicrophone => "local_microphone",
+            Self::ApplicationOutput => "application_output",
+            Self::SystemOutput => "system_output",
+        }
+    }
+}
+
 /// A block of interleaved signed 16-bit PCM, as RoomKit's `AudioFrame` carries it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AudioFrame {
+    pub audio_source: AudioSource,
     /// Interleaved samples: `frames() * channels` of them.
     pub samples: Vec<i16>,
     pub sample_rate: u32,
@@ -36,6 +55,7 @@ mod tests {
     #[test]
     fn counts_frames_per_channel() {
         let frame = AudioFrame {
+            audio_source: AudioSource::LocalMicrophone,
             samples: vec![1, -1, 2, -2],
             sample_rate: 16_000,
             channels: 2,

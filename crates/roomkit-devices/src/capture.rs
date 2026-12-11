@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::{AudioFrame, Error, Result};
+use crate::{AudioFrame, AudioSource, Error, Result};
 
 #[cfg(target_os = "macos")]
 use crate::macos::tap::TapCapture as Platform;
@@ -10,6 +10,9 @@ use crate::macos::tap::TapCapture as Platform;
 /// Whose audio to capture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaptureTarget {
+    /// The selected input device, or the default input at start. RoomKit's own devices
+    /// are excluded to avoid capturing the virtual microphone's outgoing mix.
+    Microphone { device_uid: Option<String> },
     /// What these applications play. A bundle ID takes the processes working for the app
     /// along — its helpers (`com.google.Chrome.helper`), and the WebKit process that plays for
     /// Safari or a Tauri app — and processes that start playing after the capture began join it
@@ -24,6 +27,16 @@ pub enum CaptureTarget {
         exclude_bundle_ids: Vec<String>,
         exclude_pids: Vec<i32>,
     },
+}
+
+impl CaptureTarget {
+    pub fn audio_source(&self) -> AudioSource {
+        match self {
+            Self::Microphone { .. } => AudioSource::LocalMicrophone,
+            Self::Apps { .. } => AudioSource::ApplicationOutput,
+            Self::System { .. } => AudioSource::SystemOutput,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,16 +159,16 @@ pub fn list_audio_apps() -> Result<Vec<AudioApp>> {
     }
 }
 
-/// Live capture of what applications play, as fixed-size frames.
+/// Live capture of a microphone, selected applications, or system output as fixed-size frames.
 ///
 /// The OS delivers audio on a real-time thread; this library copies it into a lock-free ring
 /// there and nothing else. Mixing, resampling and framing happen on a worker thread, and
 /// `read` waits on finished frames — so a caller in Python never holds up the audio.
-pub struct AppAudioCapture {
+pub struct AudioCapture {
     inner: Platform,
 }
 
-impl AppAudioCapture {
+impl AudioCapture {
     pub fn start(config: CaptureConfig) -> Result<Self> {
         config.validate()?;
         Ok(Self {
@@ -205,7 +218,7 @@ struct Platform;
 #[cfg(not(target_os = "macos"))]
 impl Platform {
     fn start(_: CaptureConfig) -> Result<Self> {
-        Err(Error::Unsupported("application audio capture"))
+        Err(Error::Unsupported("audio capture"))
     }
     fn read(&self, _: Option<Duration>) -> Result<Option<AudioFrame>> {
         Err(Error::Closed)
@@ -263,6 +276,7 @@ pub(crate) fn select<'a>(
     let mut selected: Vec<&ProcessRef> = processes
         .iter()
         .filter(|p| match target {
+            CaptureTarget::Microphone { .. } => false,
             CaptureTarget::Apps { bundle_ids, pids } => p.pid != own_pid && by(bundle_ids, pids, p),
             CaptureTarget::System {
                 exclude_bundle_ids,

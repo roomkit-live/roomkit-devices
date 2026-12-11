@@ -3,8 +3,8 @@
 ``CallAudioBackend`` serves both of RoomKit's voice modes (a ``VoiceChannel`` and a realtime
 channel's transport):
 
-- it hears the call — what the call application plays, the other participants
-  (``AppAudioCapture``) — and the person at the computer (their microphone), mixed;
+- it hears what the call application plays (``AppAudioCapture``) and the local
+  microphone, on separate VoiceChannel sessions with ``connect_inputs`` or as one mix;
 - it speaks into RoomKit Microphone, where the person's own voice is relayed too
   (``VirtualMicrophone(passthrough=True)``), so the call hears them both;
 - interrupted, it falls silent at once (``VirtualMicrophone.clear``).
@@ -25,6 +25,7 @@ import logging
 import threading
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Sequence
+from dataclasses import replace
 from typing import Any
 from uuid import uuid4
 
@@ -116,7 +117,10 @@ class CallAudioBackend(VoiceBackend):
         self._monitor_device = monitor
 
         self._sessions: dict[str, VoiceSession] = {}
+        # A VoiceChannel binds both inputs before capture starts. Only the first plays replies.
+        self._inputs: tuple[VoiceSession, VoiceSession] | None = None
         self._audio_callback: AudioReceivedCallback | None = None
+        self._input_frame_callback: AudioReceivedCallback | None = None
         self._ready_callbacks: list[SessionReadyCallback] = []
         self._disconnect_callbacks: list[TransportDisconnectCallback] = []
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -169,6 +173,17 @@ class CallAudioBackend(VoiceBackend):
 
     # -- Sessions -------------------------------------------------------------------------
 
+    def _mixed_route(self) -> dict[str, Any]:
+        outputs = ["virtual_microphone"]
+        if self._monitor_device is not False:
+            outputs.append("local_monitor")
+        return {
+            "audio_source": "mixed",
+            "audio_direction": "bidirectional",
+            "audio_outputs": outputs,
+            "app_bundle_ids": list(self._app_bundle_ids),
+        }
+
     async def connect(
         self,
         room_id: str,
@@ -188,22 +203,64 @@ class CallAudioBackend(VoiceBackend):
                 "output_sample_rate": self._output_rate,
                 "backend": "call",
                 **(metadata or {}),
+                **self._mixed_route(),
             },
         )
         self._sessions[session.id] = session
         return session
 
+    async def connect_inputs(
+        self,
+        room_id: str,
+        participant_id: str,
+        channel_id: str,
+        *,
+        application_participant_id: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> tuple[VoiceSession, VoiceSession]:
+        """Connect the microphone and application output as distinct RoomKit participants.
+
+        Bind both sessions to the VoiceChannel, then start listening on the microphone
+        session. Only it plays replies. Stopping or disconnecting either affects the pair.
+        Directions are relative to RoomKit. The application session is inbound only.
+        """
+        async with self._lifecycle:
+            if self._inputs is not None or self._listening is not None:
+                raise RuntimeError("a call backend hears one call at a time")
+            if participant_id == application_participant_id:
+                raise ValueError("the two inputs require distinct participant IDs")
+            mic = await self.connect(room_id, participant_id, channel_id, metadata=metadata)
+            app = await self.connect(room_id, application_participant_id, channel_id)
+            mic.metadata.update(audio_source="local_microphone", input_device=self._input_device)
+            mic.metadata["application_session_id"] = app.id
+            del mic.metadata["app_bundle_ids"]
+            app.metadata.update(
+                audio_source="application_output", audio_direction="inbound", audio_outputs=[]
+            )
+            self._inputs = mic, app
+            return self._inputs
+
     async def accept(self, session: VoiceSession, connection: Any) -> None:
         """A realtime channel's session: hear and speak at once."""
         async with self._lifecycle:
+            if self._inputs is not None:
+                raise RuntimeError("realtime takes one mixed input")
+            session.metadata.update(self._mixed_route())
             await self._start(session, realtime=True)
 
     async def start_listening(self, session: VoiceSession) -> None:
         """Opens the call's audio, the person's microphone and RoomKit Microphone."""
         async with self._lifecycle:
+            if self._inputs is not None:
+                mic, app = self._inputs
+                if session is not mic and session is not app:
+                    raise RuntimeError("a call backend hears one call at a time")
+                session = mic
             await self._start(session, realtime=session.id in self._realtime_sessions)
 
     async def _start(self, session: VoiceSession, *, realtime: bool) -> None:
+        if session.state == VoiceSessionState.ENDED:
+            raise RuntimeError("the voice session has ended")
         if self._listening is not None:
             if self._listening.id == session.id and realtime == (self._outbox is not None):
                 return
@@ -231,6 +288,8 @@ class CallAudioBackend(VoiceBackend):
         )
         for callback in self._ready_callbacks:
             callback(session)
+            if self._inputs is not None:
+                callback(self._inputs[1])
 
     def _open_devices(self, session: VoiceSession) -> None:
         capture = AppAudioCapture(
@@ -254,9 +313,6 @@ class CallAudioBackend(VoiceBackend):
             mic.start()
             self._owns_mic = True
         self._mic = mic
-        self._mic_subscription = mic.subscribe(
-            lambda frame: self._on_mic_frame(session, frame), name="call-backend"
-        )
         microphone = VirtualMicrophone(buffer_ms=self._buffer_ms, passthrough=self._passthrough)
         microphone.start()
         self._microphone = microphone
@@ -266,9 +322,21 @@ class CallAudioBackend(VoiceBackend):
             except Exception:
                 # The call comes first: it still hears the assistant.
                 logger.warning("The assistant's voice cannot play here too", exc_info=True)
+        # A shared source can replay synchronously. Open the output before admitting speech.
+        self._mic_subscription = mic.subscribe(
+            lambda frame: self._on_mic_frame(capture, session, frame),
+            since=(
+                session.metadata.get("capture_since")
+                if self._inputs is not None and self._shared_mic is not None
+                else None
+            ),
+            name="call-backend",
+        )
 
     async def stop_listening(self, session: VoiceSession) -> None:
         async with self._lifecycle:
+            if self._inputs is not None and session is self._inputs[1]:
+                session = self._inputs[0]
             await self._stop_devices(session)
 
     async def _stop_devices(self, session: VoiceSession) -> None:
@@ -327,16 +395,22 @@ class CallAudioBackend(VoiceBackend):
             await self._disconnect(session)
 
     async def _disconnect(self, session: VoiceSession) -> None:
+        members: tuple[VoiceSession, ...] = (session,)
+        if self._inputs is not None and any(session is member for member in self._inputs):
+            members = self._inputs
         try:
-            await self._stop_devices(session)
+            await self._stop_devices(members[0])
         finally:
-            session.state = VoiceSessionState.ENDED
-            self._sessions.pop(session.id, None)
-            self._playing.discard(session.id)
-            self._realtime_sessions.discard(session.id)
-            with self._mic_lock:
-                self._muted.discard(session.id)
-            self._gated.discard(session.id)
+            if members is self._inputs:
+                self._inputs = None
+            for member in members:
+                member.state = VoiceSessionState.ENDED
+                self._sessions.pop(member.id, None)
+                self._playing.discard(member.id)
+                self._realtime_sessions.discard(member.id)
+                with self._mic_lock:
+                    self._muted.discard(member.id)
+                self._gated.discard(member.id)
 
     async def close(self) -> None:
         async with self._lifecycle:
@@ -351,10 +425,17 @@ class CallAudioBackend(VoiceBackend):
 
     # -- Hearing --------------------------------------------------------------------------
 
-    def _on_mic_frame(self, session: VoiceSession, frame: AudioFrame) -> None:
-        """The microphone's capture thread: queue its samples for the next call frame."""
+    def _on_mic_frame(
+        self, capture: AppAudioCapture, session: VoiceSession, frame: AudioFrame
+    ) -> None:
+        """Deliver the microphone at its own pace and, when requested, feed the transport mix."""
         with self._mic_lock:
-            if self._listening is not session or session.id in self._muted:
+            if self._listening is not session or self._capture is not capture:
+                return
+            muted = session.id in self._muted
+            if self._inputs is not None or self._input_frame_callback is not None:
+                self._deliver_input(session, frame, "local_microphone", muted=muted)
+            if self._inputs is not None or muted:
                 return
             self._mic_pending.extend(frame.data)
             excess = len(self._mic_pending) - _MIC_BACKLOG_FRAMES * self._frame_bytes
@@ -406,18 +487,80 @@ class CallAudioBackend(VoiceBackend):
                 return
             if frame is None:
                 continue
-            call = np.frombuffer(frame.data, dtype=np.int16)
-            mic = self._take_mic(len(frame.data))
+            data = frame.data
+            if self._inputs is not None or self._input_frame_callback is not None:
+                app = self._inputs[1] if self._inputs is not None else session
+                self._deliver_input(
+                    app,
+                    AudioFrame(
+                        data=data,
+                        sample_rate=self._input_rate,
+                        metadata={
+                            "timestamp_ns": frame.timestamp_ns,
+                            "app_bundle_ids": list(self._app_bundle_ids),
+                        },
+                    ),
+                    frame.audio_source,
+                    muted=self._inputs is not None and app.id in self._muted,
+                )
+            if self._inputs is not None:
+                continue
+            mic = self._take_mic(len(data))
             if mic is not None and session.id not in self._muted:
+                call = np.frombuffer(data, dtype=np.int16)
                 mixed = call.astype(np.int32) + mic.astype(np.int32)
-                call = np.clip(mixed, -32768, 32767).astype(np.int16)
-            self._deliver(session, AudioFrame(data=call.tobytes(), sample_rate=self._input_rate))
+                data = np.clip(mixed, -32768, 32767).astype(np.int16).tobytes()
+            self._dispatch_frame(
+                session,
+                AudioFrame(
+                    data=data,
+                    sample_rate=self._input_rate,
+                    metadata={"audio_source": "mixed", "audio_direction": "inbound"},
+                ),
+            )
 
-    def _deliver(self, session: VoiceSession, frame: AudioFrame) -> None:
-        callback, loop = self._audio_callback, self._loop
+    def _deliver_input(
+        self, session: VoiceSession, frame: AudioFrame, source: str, *, muted: bool
+    ) -> None:
+        metadata = {**frame.metadata, "audio_source": source, "audio_direction": "inbound"}
+        data = bytes(len(frame.data)) if muted else frame.data
+        if self._input_frame_callback is not None:
+            self._dispatch_frame(
+                session,
+                replace(frame, data=data, metadata=metadata.copy()),
+                input_observer=True,
+            )
+        if self._inputs is not None:
+            self._dispatch_frame(session, replace(frame, data=data, metadata=metadata))
+
+    def _dispatch_frame(
+        self, session: VoiceSession, frame: AudioFrame, *, input_observer: bool = False
+    ) -> None:
+        callback = self._input_frame_callback if input_observer else self._audio_callback
+        loop = self._loop
         if callback is None or loop is None or session.id in self._gated:
             return
-        loop.call_soon_threadsafe(callback, session, frame)
+        capture = self._capture
+
+        def deliver() -> None:
+            registered = self._input_frame_callback if input_observer else self._audio_callback
+            if (
+                self._listening is not None
+                and self._capture is capture
+                and registered is callback
+                and session.id not in self._gated
+            ):
+                callback(session, frame)
+
+        loop.call_soon_threadsafe(deliver)
+
+    def on_input_frame(self, callback: AudioReceivedCallback | None) -> None:
+        """Receive each inbound source before mixing, on the session event loop.
+
+        Available with connect_inputs, connect and realtime accept. The frame's metadata
+        identifies its capture path. Mutes and input gates apply. Pass None to unsubscribe.
+        """
+        self._input_frame_callback = callback
 
     def on_audio_received(self, callback: AudioReceivedCallback) -> None:
         self._audio_callback = callback
@@ -461,6 +604,9 @@ class CallAudioBackend(VoiceBackend):
         audio: bytes | AsyncIterator[AudioChunk],
     ) -> None:
         """Realtime queues audio, waiting only for queue space. VoiceChannel waits for playback."""
+        if self._inputs is not None and session is self._inputs[1]:
+            # VoiceChannel fans replies out to its bound sessions. This input has no sink.
+            return
         if not self._active(session):
             raise RuntimeError("only the listening session can send audio to this call")
         outbox = self._outbox

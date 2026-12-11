@@ -11,6 +11,12 @@ class AudioFrame:
     """A block of interleaved signed 16-bit PCM (``s16le``)."""
 
     @property
+    def audio_source(
+        self,
+    ) -> Literal["local_microphone", "application_output", "system_output"]: ...
+    @property
+    def audio_direction(self) -> Literal["inbound"]: ...
+    @property
     def data(self) -> bytes: ...
     @property
     def sample_rate(self) -> int: ...
@@ -46,7 +52,7 @@ class AudioApp:
     @property
     def is_recording(self) -> bool: ...
 
-class AppAudioCapture:
+class AudioCapture:
     """Live capture of what applications play, as fixed-size frames.
 
     ``bundle_ids`` take the processes working for the app along — its helpers
@@ -68,6 +74,15 @@ class AppAudioCapture:
         frame_ms: int = 20,
         buffer_ms: int = 2000,
     ) -> None: ...
+    @staticmethod
+    def microphone(
+        *,
+        device_uid: str | None = None,
+        sample_rate: int = 16000,
+        channels: int = 1,
+        frame_ms: int = 20,
+        buffer_ms: int = 2000,
+    ) -> AudioCapture: ...
     def start(self) -> None: ...
     def read(self, timeout: float | None = None) -> AudioFrame | None: ...
     def stop(self) -> None: ...
@@ -94,6 +109,8 @@ class AppAudioCapture:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> Literal[False]: ...
+
+AppAudioCapture = AudioCapture
 
 class InputDevice:
     """An input device a passthrough can relay."""

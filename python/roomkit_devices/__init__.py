@@ -8,6 +8,7 @@ a virtual camera. One Rust core for every OS; macOS first.
 from roomkit_devices._native import (
     AppAudioCapture,
     AudioApp,
+    AudioCapture,
     AudioFrame,
     DevicesError,
     InputDevice,
@@ -27,6 +28,7 @@ from roomkit_devices.aio import frames
 __all__ = [
     "AppAudioCapture",
     "AudioApp",
+    "AudioCapture",
     "AudioFrame",
     "DevicesError",
     "InputDevice",

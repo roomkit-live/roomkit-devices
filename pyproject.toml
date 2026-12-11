@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "roomkit-devices"
-version = "0.1.0"
+version = "0.2.0"
 description = "Desktop devices for an AI assistant: hear an application, speak through a virtual microphone, show through a virtual camera."
 readme = "README.md"
 license = "MIT"

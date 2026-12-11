@@ -7,13 +7,13 @@ import contextlib
 import threading
 from collections.abc import AsyncIterator
 
-from roomkit_devices._native import AppAudioCapture, AudioFrame
+from roomkit_devices._native import AudioCapture, AudioFrame
 
 # How long a blocking read waits before the reader thread checks whether it should stop.
 _POLL_S = 0.05
 
 
-async def frames(capture: AppAudioCapture, *, max_queued: int = 100) -> AsyncIterator[AudioFrame]:
+async def frames(capture: AudioCapture, *, max_queued: int = 100) -> AsyncIterator[AudioFrame]:
     """Yields the frames of a started ``capture`` until it stops.
 
     One thread does the blocking reads (the GIL is released while it waits) and hands each

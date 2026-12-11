@@ -112,6 +112,7 @@ mod tests {
 
     fn frame(n: i16) -> AudioFrame {
         AudioFrame {
+            audio_source: crate::AudioSource::ApplicationOutput,
             samples: vec![n],
             sample_rate: 16_000,
             channels: 1,

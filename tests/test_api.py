@@ -51,6 +51,15 @@ def test_read_before_start_is_an_error() -> None:
     capture.stop()  # harmless
 
 
+def test_microphone_capture_validates_its_format_and_device() -> None:
+    with pytest.raises(ValueError):
+        rd.AudioCapture.microphone(channels=0)
+    capture = rd.AudioCapture.microphone(device_uid="invalid.roomkit.absent")
+    with pytest.raises(ValueError, match="no input device"):
+        capture.start()
+    assert not capture.running
+
+
 def test_runs_and_stops_on_an_absent_app() -> None:
     # An app that is not running: the capture starts, delivers silence on its own clock, and
     # stops cleanly. (Without the permission, every capture is this one.)
@@ -63,6 +72,8 @@ def test_runs_and_stops_on_an_absent_app() -> None:
         frame = capture.read(timeout=2.0)
     assert not capture.running
     if frame is not None:  # some systems only clock a tap that has a process
+        assert frame.audio_source == "application_output"
+        assert frame.audio_direction == "inbound"
         assert frame.sample_rate == 16000
         assert frame.channels == 1
         assert frame.frames == 160

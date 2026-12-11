@@ -20,11 +20,11 @@ On an Apple silicon Mac with Python 3.12 or later, install the prebuilt wheel. C
 an application's sound requires macOS 14.2 or later.
 
 ```bash
-python -m pip install 'roomkit-devices @ https://github.com/roomkit-live/roomkit-devices/releases/download/v0.1.0/roomkit_devices-0.1.0-cp312-abi3-macosx_11_0_arm64.whl'
+python -m pip install 'roomkit-devices @ https://github.com/roomkit-live/roomkit-devices/releases/download/v0.2.0/roomkit_devices-0.2.0-cp312-abi3-macosx_11_0_arm64.whl'
 ```
 
 RoomKit Microphone also needs the system audio driver. Download the **Source code** archive
-from the [v0.1.0 release](https://github.com/roomkit-live/roomkit-devices/releases/tag/v0.1.0)
+from the [v0.2.0 release](https://github.com/roomkit-live/roomkit-devices/releases/tag/v0.2.0)
 and follow [Installing the driver](#installing-the-driver).
 
 ## Hear an application
@@ -52,6 +52,33 @@ with rd.AppAudioCapture(bundle_ids=["us.zoom.xos"]) as capture:  # 16 kHz mono, 
 - The tapped app still plays through your speakers or headphones (the tap is unmuted).
 - No microphone is opened: the tap's aggregate device has no sub-device, so a Bluetooth
   headset never drops to its call profile.
+
+### Read the local microphone and the meeting separately
+
+Open one capture per input. The Rust core attaches the origin and a host-clock timestamp
+to each PCM frame. Both streams can carry audio at the same time. This API works without
+RoomKit, speech recognition, or the virtual microphone driver.
+
+```python
+import roomkit_devices as rd
+
+with rd.AudioCapture.microphone() as mic, rd.AudioCapture(bundle_ids=["us.zoom.xos"]) as meeting:
+    # Each capture has its own queue. Poll either one or use rd.frames() in separate tasks.
+    for capture in (mic, meeting):
+        frame = capture.read(timeout=0.5)
+        if frame is not None:
+            print(frame.audio_source, frame.audio_direction, frame.timestamp_ns)
+```
+
+The two sources are `local_microphone` and `application_output`. Both are `inbound` to the
+consumer. Use `microphone(device_uid=...)` to select an input from `rd.list_input_devices()`.
+The app stream contains everything the selected app plays. For Meet in Chrome that includes
+other audible Chrome tabs. A microphone also captures sound that reaches it from speakers.
+macOS controls access to the microphone and to system audio separately.
+
+To see both levels during a call, run `uv run python examples/call_levels.py us.zoom.xos`
+or use `com.google.Chrome` for Meet in Chrome. Speak, listen to the other side, then overlap.
+The example displays levels and discards the audio.
 
 ### Permission
 
@@ -134,7 +161,7 @@ the feed stays out of every device list. The local build is signed for this Mac 
 to include `roomkit[local-audio]`.
 
 ```bash
-python -m pip install 'roomkit-devices[call] @ https://github.com/roomkit-live/roomkit-devices/releases/download/v0.1.0/roomkit_devices-0.1.0-cp312-abi3-macosx_11_0_arm64.whl'
+python -m pip install 'roomkit-devices[call] @ https://github.com/roomkit-live/roomkit-devices/releases/download/v0.2.0/roomkit_devices-0.2.0-cp312-abi3-macosx_11_0_arm64.whl'
 ```
 
 ```python
@@ -142,6 +169,28 @@ from roomkit_devices.call import CallAudioBackend
 
 backend = CallAudioBackend(app_bundle_ids=["us.zoom.xos"], output_sample_rate=24000)
 ```
+
+In a VoiceChannel, bind each input to its own RoomKit participant to keep its origin
+through transcription, including when both people speak at once.
+
+```python
+mic, call = await backend.connect_inputs(
+    room_id, "local-user", voice.channel_id, application_participant_id="call-audio"
+)
+voice.bind_session(mic, room_id, binding)
+voice.bind_session(call, room_id, binding)
+await backend.start_listening(mic)
+```
+
+Inbound frames carry `audio_source` (`local_microphone` or `application_output`)
+and `audio_direction="inbound"`. The application's session metadata includes the
+captured bundle IDs. Its session is input-only. The microphone session's `audio_outputs`
+lists the configured playback destinations, the virtual microphone and optionally the local
+monitor. Replies play once. Both inputs share the device
+lifecycle. The single-input `connect` and realtime `accept` paths deliver `mixed` audio.
+With either transport, an application can also subscribe to the two inputs before that mix.
+`backend.on_input_frame(callback)` receives `(session, frame)` on the event loop.
+Read `frame.metadata["audio_source"]` on each frame, including during overlap.
 
 - The assistant hears the call application (the other participants) and the person's
   microphone, mixed; it speaks into RoomKit Microphone, the person's voice relayed
