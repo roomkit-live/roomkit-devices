@@ -16,11 +16,11 @@ threads, outside Python's GIL. macOS first.
 
 ## Install
 
-On an Apple silicon Mac with Python 3.12 or later, install the prebuilt wheel. Capturing
+On an Apple silicon Mac with Python 3.12 or later, install the prebuilt wheel from PyPI. Capturing
 an application's sound requires macOS 14.2 or later.
 
 ```bash
-python -m pip install 'roomkit-devices @ https://github.com/roomkit-live/roomkit-devices/releases/download/v0.2.0/roomkit_devices-0.2.0-cp312-abi3-macosx_11_0_arm64.whl'
+python -m pip install 'roomkit-devices==0.2.0'
 ```
 
 RoomKit Microphone also needs the system audio driver. Download the **Source code** archive
@@ -161,7 +161,7 @@ the feed stays out of every device list. The local build is signed for this Mac 
 to include `roomkit[local-audio]`.
 
 ```bash
-python -m pip install 'roomkit-devices[call] @ https://github.com/roomkit-live/roomkit-devices/releases/download/v0.2.0/roomkit_devices-0.2.0-cp312-abi3-macosx_11_0_arm64.whl'
+python -m pip install 'roomkit-devices[call]==0.2.0'
 ```
 
 ```python
