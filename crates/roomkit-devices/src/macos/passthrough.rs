@@ -115,9 +115,7 @@ pub(crate) fn resolve(uid: Option<&str>) -> Result<(AudioObjectID, String)> {
     let uid = get_string(device, global(kAudioDevicePropertyDeviceUID), "uid")?.unwrap_or_default();
     if OWN_UIDS.contains(&uid.as_str()) {
         return Err(Error::InvalidConfig(
-            "RoomKit Microphone cannot relay itself: choose your real microphone \
-             (it is the default input now)"
-                .into(),
+            "choose a local input device other than RoomKit Microphone".into(),
         ));
     }
     let name = get_string(device, global(kAudioObjectPropertyName), "name")?.unwrap_or(uid);

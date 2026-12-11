@@ -19,13 +19,12 @@ use objc2::AllocAnyThread;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyClass;
 use objc2_core_audio::{
-    AudioDeviceCreateIOProcID, AudioDeviceDestroyIOProcID, AudioDeviceIOProcID, AudioDeviceStart,
-    AudioDeviceStop, AudioHardwareCreateAggregateDevice, AudioHardwareDestroyAggregateDevice,
+    AudioHardwareCreateAggregateDevice, AudioHardwareDestroyAggregateDevice,
     AudioObjectAddPropertyListener, AudioObjectID, AudioObjectPropertyAddress,
     AudioObjectRemovePropertyListener, AudioObjectSetPropertyData, CATapDescription,
     CATapMuteBehavior, kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyElementMain,
-    kAudioObjectPropertyScopeGlobal, kAudioTapPropertyDescription, kAudioTapPropertyFormat,
-    kAudioTapPropertyUID,
+    kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput, kAudioTapPropertyDescription,
+    kAudioTapPropertyFormat, kAudioTapPropertyUID,
 };
 use objc2_core_audio_types::{
     AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp, AudioTimeStampFlags,
@@ -36,13 +35,14 @@ use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSObject, NSString, NSUU
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use super::hal::{
-    SYSTEM_OBJECT, check, get, get_string, global, host_time_now, host_time_to_ns, lookup, timebase,
+    IoProc, SYSTEM_OBJECT, check, get, get_string, global, host_time_now, host_time_to_ns, lookup,
+    stream_format, timebase,
 };
 use super::processes::audio_processes;
 use crate::capture::{CaptureConfig, CaptureTarget, ProcessRef, select};
 use crate::convert::{FrameConverter, output_time_ns, to_i16};
 use crate::queue::FrameQueue;
-use crate::{AudioFrame, Error, Result};
+use crate::{AudioFrame, AudioSource, Error, Result};
 
 /// What the tap and its aggregate device are called (both private to this process).
 const NAME: &str = "RoomKit Devices";
@@ -99,13 +99,7 @@ fn tap_functions() -> Option<(CreateTap, DestroyTap)> {
 
 impl TapCapture {
     pub(crate) fn start(config: CaptureConfig) -> Result<Self> {
-        let (create_tap, destroy_tap) = tap_functions().ok_or(Error::Unsupported(
-            "application audio capture before macOS 14.2",
-        ))?;
         timebase();
-        let own_pid = std::process::id() as i32;
-        let exclusive = matches!(config.target, CaptureTarget::System { .. });
-        let mono = config.channels == 1;
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             retarget: AtomicBool::new(false),
@@ -115,29 +109,25 @@ impl TapCapture {
         // Whatever gets created below is torn down by `running` if a later step fails.
         let mut running = Running::default();
 
-        let processes = process_refs()?;
-        let selected = select(&config.target, &processes, own_pid);
-        let objects: Vec<u32> = selected.iter().map(|p| p.object_id).collect();
-        *shared.matched() = selected.iter().map(|p| p.pid).collect();
-
-        let uuid = autoreleasepool(|_| NSUUID::new().UUIDString().to_string());
-        let description = describe(&uuid, &objects, exclusive, mono);
-        let mut tap: AudioObjectID = 0;
-        // SAFETY: a valid description and out-parameter.
-        check("AudioHardwareCreateProcessTap", unsafe {
-            create_tap(&description, &mut tap)
-        })?;
-        running.tap = Some((tap, destroy_tap));
-
-        // SAFETY: the property is an AudioStreamBasicDescription.
-        let format: AudioStreamBasicDescription =
-            unsafe { get(tap, global(kAudioTapPropertyFormat), "tap format")? };
+        let audio_source = config.target.audio_source();
+        let (device, format, retarget) = match &config.target {
+            CaptureTarget::Microphone { device_uid } => {
+                let (device, _) = super::passthrough::resolve(device_uid.as_deref())?;
+                let format = stream_format(device, kAudioObjectPropertyScopeInput)?
+                    .ok_or_else(|| Error::InvalidConfig("this device has no audio input".into()))?;
+                (device, format, None)
+            }
+            _ => {
+                let (device, format, retarget) = running.open_tap(&config, &shared)?;
+                (device, format, Some(retarget))
+            }
+        };
         if format.mFormatID != kAudioFormatLinearPCM
             || format.mFormatFlags & kAudioFormatFlagIsFloat == 0
             || format.mBitsPerChannel != 32
         {
             return Err(Error::Stream(format!(
-                "the tap delivers an unexpected format (id {:#x}, flags {:#x}, {} bits)",
+                "the audio input delivers an unexpected format (id {:#x}, flags {:#x}, {} bits)",
                 format.mFormatID, format.mFormatFlags, format.mBitsPerChannel
             )));
         }
@@ -151,51 +141,16 @@ impl TapCapture {
             config.frame_ms,
         )?;
 
-        let tap_uid = get_string(tap, global(kAudioTapPropertyUID), "tap uid")?
-            .unwrap_or_else(|| uuid.clone());
-        let aggregate = create_aggregate(&tap_uid)?;
-        running.aggregate = Some(aggregate);
-
         let (samples_tx, samples_rx) =
             RingBuffer::<f32>::new(src_rate as usize * src_channels * RING_SECONDS);
         let (stamps_tx, stamps_rx) = RingBuffer::<Stamp>::new(1024);
-        running.rt = Box::into_raw(Box::new(RtState {
+        let rt = RtState {
             samples: samples_tx,
             stamps: stamps_tx,
             channels: src_channels,
+            microphone: audio_source == AudioSource::LocalMicrophone,
             shared: Arc::clone(&shared),
-        }));
-        let mut io_proc: AudioDeviceIOProcID = None;
-        // SAFETY: `rt` lives until the IOProc is destroyed (`Running::drop`).
-        check("AudioDeviceCreateIOProcID", unsafe {
-            AudioDeviceCreateIOProcID(
-                aggregate,
-                Some(io_proc_fn),
-                running.rt.cast(),
-                NonNull::from(&mut io_proc),
-            )
-        })?;
-        running.io_proc = io_proc;
-
-        let listener = Arc::into_raw(Arc::clone(&shared))
-            .cast_mut()
-            .cast::<c_void>();
-        // SAFETY: `listener` holds a strong count, released after removal (`Running::drop`).
-        let added = check("AudioObjectAddPropertyListener", unsafe {
-            AudioObjectAddPropertyListener(
-                SYSTEM_OBJECT,
-                NonNull::from(&PROCESS_LIST),
-                Some(on_process_list),
-                listener,
-            )
-        });
-        if let Err(e) = added {
-            // SAFETY: not registered, so ours to release.
-            drop(unsafe { Arc::from_raw(listener.cast::<Shared>()) });
-            return Err(e);
-        }
-        running.listener = listener;
-
+        };
         let queue = Arc::new(FrameQueue::new(config.queue_capacity()));
         let worker = Worker {
             samples: samples_rx,
@@ -205,15 +160,8 @@ impl TapCapture {
             converter,
             queue: Arc::clone(&queue),
             shared: Arc::clone(&shared),
-            retarget: Retarget {
-                tap,
-                uuid,
-                target: config.target,
-                exclusive,
-                mono,
-                own_pid,
-                objects,
-            },
+            audio_source,
+            retarget,
         };
         running.shared = Some(Arc::clone(&shared));
         running.worker = Some(
@@ -223,11 +171,8 @@ impl TapCapture {
                 .map_err(|e| Error::Stream(format!("cannot start the capture thread: {e}")))?,
         );
 
-        // SAFETY: a created device and IOProc.
-        check("AudioDeviceStart", unsafe {
-            AudioDeviceStart(aggregate, io_proc)
-        })?;
-        running.started = true;
+        // SAFETY: io_proc_fn uses the RtState only on the device callback thread.
+        running.io = Some(unsafe { IoProc::start(device, rt, Some(io_proc_fn))? });
 
         Ok(Self {
             running: Mutex::new(Some(running)),
@@ -284,9 +229,7 @@ impl Drop for TapCapture {
 struct Running {
     tap: Option<(AudioObjectID, DestroyTap)>,
     aggregate: Option<AudioObjectID>,
-    io_proc: AudioDeviceIOProcID,
-    started: bool,
-    rt: *mut RtState,
+    io: Option<IoProc>,
     listener: *mut c_void,
     worker: Option<JoinHandle<()>>,
     shared: Option<Arc<Shared>>,
@@ -300,9 +243,7 @@ impl Default for Running {
         Self {
             tap: None,
             aggregate: None,
-            io_proc: None,
-            started: false,
-            rt: ptr::null_mut(),
+            io: None,
             listener: ptr::null_mut(),
             worker: None,
             shared: None,
@@ -310,20 +251,82 @@ impl Default for Running {
     }
 }
 
+impl Running {
+    fn open_tap(
+        &mut self,
+        config: &CaptureConfig,
+        shared: &Arc<Shared>,
+    ) -> Result<(AudioObjectID, AudioStreamBasicDescription, Retarget)> {
+        let (create_tap, destroy_tap) = tap_functions().ok_or(Error::Unsupported(
+            "application audio capture before macOS 14.2",
+        ))?;
+        let own_pid = std::process::id() as i32;
+        let exclusive = matches!(config.target, CaptureTarget::System { .. });
+        let mono = config.channels == 1;
+        let processes = process_refs()?;
+        let selected = select(&config.target, &processes, own_pid);
+        let objects: Vec<u32> = selected.iter().map(|p| p.object_id).collect();
+        *shared.matched() = selected.iter().map(|p| p.pid).collect();
+
+        let uuid = autoreleasepool(|_| NSUUID::new().UUIDString().to_string());
+        let description = describe(&uuid, &objects, exclusive, mono);
+        let mut tap: AudioObjectID = 0;
+        // SAFETY: a valid description and out-parameter.
+        check("AudioHardwareCreateProcessTap", unsafe {
+            create_tap(&description, &mut tap)
+        })?;
+        self.tap = Some((tap, destroy_tap));
+
+        // SAFETY: the property is an AudioStreamBasicDescription.
+        let format: AudioStreamBasicDescription =
+            unsafe { get(tap, global(kAudioTapPropertyFormat), "tap format")? };
+        let tap_uid = get_string(tap, global(kAudioTapPropertyUID), "tap uid")?
+            .unwrap_or_else(|| uuid.clone());
+        let aggregate = create_aggregate(&tap_uid)?;
+        self.aggregate = Some(aggregate);
+
+        let listener = Arc::into_raw(Arc::clone(shared))
+            .cast_mut()
+            .cast::<c_void>();
+        // SAFETY: `listener` holds a strong count, released after removal (`Running::drop`).
+        let added = check("AudioObjectAddPropertyListener", unsafe {
+            AudioObjectAddPropertyListener(
+                SYSTEM_OBJECT,
+                NonNull::from(&PROCESS_LIST),
+                Some(on_process_list),
+                listener,
+            )
+        });
+        if let Err(e) = added {
+            // SAFETY: not registered, so ours to release.
+            drop(unsafe { Arc::from_raw(listener.cast::<Shared>()) });
+            return Err(e);
+        }
+        self.listener = listener;
+        // A process can open audio between the first snapshot and registration.
+        // Refresh once with the listener installed, even if no other process changes.
+        shared.retarget.store(true, Ordering::Release);
+
+        Ok((
+            aggregate,
+            format,
+            Retarget {
+                tap,
+                uuid,
+                target: config.target.clone(),
+                exclusive,
+                mono,
+                own_pid,
+                objects,
+            },
+        ))
+    }
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         // 1. No IOProc may run on freed state: stop, then destroy it (which waits for it).
-        if let Some(aggregate) = self.aggregate
-            && self.io_proc.is_some()
-        {
-            // SAFETY: created on this device; failures leave nothing to undo.
-            unsafe {
-                if self.started {
-                    AudioDeviceStop(aggregate, self.io_proc);
-                }
-                AudioDeviceDestroyIOProcID(aggregate, self.io_proc);
-            }
-        }
+        drop(self.io.take());
         // 2. No more retargeting requests.
         if !self.listener.is_null() {
             // SAFETY: registered with exactly these arguments; the strong count is ours.
@@ -345,7 +348,7 @@ impl Drop for Running {
             worker.thread().unpark();
             let _ = worker.join();
         }
-        // 4. Then the device, the tap, and the IOProc's state.
+        // 4. Then the private aggregate device and its tap.
         // SAFETY: created here, used by nothing any more.
         unsafe {
             if let Some(aggregate) = self.aggregate {
@@ -353,9 +356,6 @@ impl Drop for Running {
             }
             if let Some((tap, destroy_tap)) = self.tap {
                 destroy_tap(tap);
-            }
-            if !self.rt.is_null() {
-                drop(Box::from_raw(self.rt));
             }
         }
     }
@@ -373,29 +373,43 @@ struct RtState {
     samples: Producer<f32>,
     stamps: Producer<Stamp>,
     channels: usize,
+    microphone: bool,
     shared: Arc<Shared>,
 }
 
 impl RtState {
     fn write(&mut self, buffers: &[AudioBuffer], host_time: u64) {
-        // The tap's buffers end the list (an aggregate lists its sub-devices' streams first):
-        // one interleaved buffer, or one buffer per channel.
-        let mut first = buffers.len();
-        let mut taken = 0;
-        while first > 0 && taken < self.channels {
-            first -= 1;
-            taken += buffers[first].mNumberChannels as usize;
+        // The device format describes its first input stream. In an aggregate
+        // the tap instead occupies the last buffers, after any sub-devices.
+        let mut count = 0;
+        let mut channels = 0;
+        while count < buffers.len() && channels < self.channels {
+            let i = if self.microphone {
+                count
+            } else {
+                buffers.len() - count - 1
+            };
+            channels += buffers[i].mNumberChannels as usize;
+            count += 1;
         }
-        let tap = &buffers[first..];
-        if taken != self.channels
-            || tap
+        let input = if self.microphone {
+            &buffers[..count]
+        } else {
+            &buffers[buffers.len() - count..]
+        };
+        if channels != self.channels
+            || input.is_empty()
+            || input
                 .iter()
                 .any(|b| b.mData.is_null() || b.mNumberChannels == 0)
         {
             return;
         }
-        let frames =
-            tap[0].mDataByteSize as usize / size_of::<f32>() / tap[0].mNumberChannels as usize;
+        let frames = input
+            .iter()
+            .map(|b| b.mDataByteSize as usize / size_of::<f32>() / b.mNumberChannels as usize)
+            .min()
+            .unwrap_or(0);
         let needed = frames * self.channels;
         if frames == 0 {
             return;
@@ -409,12 +423,12 @@ impl RtState {
         let Ok(chunk) = self.samples.write_chunk_uninit(needed) else {
             return;
         };
-        if let [only] = tap {
+        if let [only] = input {
             // SAFETY: Core Audio's buffer holds `needed` floats (checked against its size).
             let data = unsafe { slice::from_raw_parts(only.mData.cast::<f32>(), needed) };
             chunk.fill_from_iter(data.iter().copied());
         } else {
-            let planes = tap;
+            let planes = input;
             chunk.fill_from_iter((0..frames).flat_map(|i| {
                 planes.iter().flat_map(move |b| {
                     let ch = b.mNumberChannels as usize;
@@ -483,7 +497,8 @@ struct Worker {
     converter: FrameConverter,
     queue: Arc<FrameQueue>,
     shared: Arc<Shared>,
-    retarget: Retarget,
+    audio_source: AudioSource,
+    retarget: Option<Retarget>,
 }
 
 impl Worker {
@@ -492,8 +507,10 @@ impl Worker {
         // Source frames converted so far: the timeline every stamp anchors to.
         let mut fed: u64 = 0;
         while !self.shared.stop.load(Ordering::Acquire) {
-            if self.shared.retarget.swap(false, Ordering::AcqRel) {
-                autoreleasepool(|_| self.retarget.update(&self.shared));
+            if self.shared.retarget.swap(false, Ordering::AcqRel)
+                && let Some(retarget) = &mut self.retarget
+            {
+                autoreleasepool(|_| retarget.update(&self.shared));
             }
             while let Ok(stamp) = self.stamps.pop() {
                 let Ok(chunk) = self
@@ -515,6 +532,7 @@ impl Worker {
                 let (queue, channels) = (&self.queue, self.channels);
                 let converted = self.converter.push(&buf, |samples, n| {
                     queue.push(AudioFrame {
+                        audio_source: self.audio_source,
                         samples: to_i16(samples),
                         sample_rate: dst_rate,
                         channels,

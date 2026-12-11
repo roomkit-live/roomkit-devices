@@ -54,8 +54,49 @@ def test_hears_a_process_that_starts_after_the_capture(tmp_path: Path) -> None:
             while time.monotonic() < deadline:
                 frame = capture.read(timeout=0.5)
                 if frame is not None:
+                    assert frame.audio_source == "system_output"
                     levels.append(_rms(frame.data))
         finally:
             player.terminate()
             player.wait()
     assert max(levels) > 300, f"heard nothing: max rms {max(levels):.0f}"
+
+
+def test_microphone_and_playing_app_have_independent_frames(tmp_path: Path) -> None:
+    devices = rd.list_input_devices()
+    if not devices:
+        pytest.skip("needs a local microphone")
+    device = next((d for d in devices if d.is_default), devices[0])
+    tone = tmp_path / "call.wav"
+    _tone(tone, seconds=5)
+    with rd.AudioCapture.microphone(device_uid=device.uid) as mic:
+        player = subprocess.Popen(["afplay", str(tone)])
+        try:
+            with rd.AudioCapture(pids=[player.pid]) as app:
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    remote = app.read(timeout=0.25)
+                    if remote is not None and _rms(remote.data) > 300:
+                        break
+                else:
+                    pytest.fail("the application capture did not hear its test tone")
+                assert remote.audio_source == "application_output"
+                # Both streams carry host-clock timestamps across the same period.
+                deadline = time.monotonic() + 1
+                while time.monotonic() < deadline:
+                    local = mic.read(timeout=0.25)
+                    if (
+                        local is not None
+                        and local.timestamp_ns >= remote.timestamp_ns - 20_000_000
+                    ):
+                        break
+                else:
+                    pytest.fail("the microphone did not deliver a contemporaneous frame")
+                assert local.audio_source == "local_microphone"
+                assert local.audio_direction == remote.audio_direction == "inbound"
+                assert abs(local.timestamp_ns - remote.timestamp_ns) < 200_000_000
+        finally:
+            player.terminate()
+            player.wait()
+        # Closing the application capture leaves the mic running.
+        assert mic.read(timeout=0.5) is not None

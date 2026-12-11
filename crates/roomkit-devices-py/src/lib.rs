@@ -46,6 +46,18 @@ struct AudioFrame(core::AudioFrame);
 
 #[pymethods]
 impl AudioFrame {
+    /// The input that delivered the samples.
+    #[getter]
+    fn audio_source(&self) -> &'static str {
+        self.0.audio_source.as_str()
+    }
+
+    /// Direction relative to the consuming application.
+    #[getter]
+    fn audio_direction(&self) -> &'static str {
+        "inbound"
+    }
+
     /// The samples as little-endian bytes.
     #[getter]
     fn data<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
@@ -161,19 +173,40 @@ impl AudioApp {
     }
 }
 
-/// Live capture of what applications play, as fixed-size frames.
-#[pyclass(module = "roomkit_devices._native", name = "AppAudioCapture")]
-struct AppAudioCapture {
+/// Live capture of a microphone, selected applications, or system output as fixed-size frames.
+#[pyclass(module = "roomkit_devices._native", name = "AudioCapture")]
+struct AudioCapture {
     config: core::CaptureConfig,
-    inner: Mutex<Option<Arc<core::AppAudioCapture>>>,
+    inner: Mutex<Option<Arc<core::AudioCapture>>>,
 }
 
-impl AppAudioCapture {
-    fn inner(&self) -> MutexGuard<'_, Option<Arc<core::AppAudioCapture>>> {
+impl AudioCapture {
+    fn configured(
+        target: core::CaptureTarget,
+        sample_rate: u32,
+        channels: u16,
+        frame_ms: u32,
+        buffer_ms: u32,
+    ) -> PyResult<Self> {
+        let config = core::CaptureConfig {
+            target,
+            sample_rate,
+            channels,
+            frame_ms,
+            buffer_ms,
+        };
+        config.validate().map_err(to_py)?;
+        Ok(Self {
+            config,
+            inner: Mutex::new(None),
+        })
+    }
+
+    fn inner(&self) -> MutexGuard<'_, Option<Arc<core::AudioCapture>>> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn current(&self) -> PyResult<Arc<core::AppAudioCapture>> {
+    fn current(&self) -> PyResult<Arc<core::AudioCapture>> {
         self.inner()
             .clone()
             .ok_or_else(|| DevicesError::new_err("the capture was never started"))
@@ -181,7 +214,7 @@ impl AppAudioCapture {
 }
 
 #[pymethods]
-impl AppAudioCapture {
+impl AudioCapture {
     #[new]
     #[pyo3(signature = (
         *,
@@ -228,31 +261,39 @@ impl AppAudioCapture {
                 pids: pids.unwrap_or_default(),
             }
         };
-        let config = core::CaptureConfig {
-            target,
+        Self::configured(target, sample_rate, channels, frame_ms, buffer_ms)
+    }
+
+    /// Capture the default input, or the input selected by its Core Audio device UID.
+    #[staticmethod]
+    #[pyo3(signature = (*, device_uid = None, sample_rate = 16_000, channels = 1, frame_ms = 20, buffer_ms = 2_000))]
+    fn microphone(
+        device_uid: Option<String>,
+        sample_rate: u32,
+        channels: u16,
+        frame_ms: u32,
+        buffer_ms: u32,
+    ) -> PyResult<Self> {
+        Self::configured(
+            core::CaptureTarget::Microphone { device_uid },
             sample_rate,
             channels,
             frame_ms,
             buffer_ms,
-        };
-        config.validate().map_err(to_py)?;
-        Ok(Self {
-            config,
-            inner: Mutex::new(None),
-        })
+        )
     }
 
     /// Starts capturing. A capture stopped earlier starts afresh.
     fn start(&self, py: Python<'_>) -> PyResult<()> {
-        if self.inner().as_ref().is_some_and(|c| c.is_running()) {
-            return Err(DevicesError::new_err("the capture is already running"));
-        }
-        let config = self.config.clone();
-        let capture = py
-            .detach(|| core::AppAudioCapture::start(config))
-            .map_err(to_py)?;
-        *self.inner() = Some(Arc::new(capture));
-        Ok(())
+        py.detach(|| {
+            let mut inner = self.inner();
+            if inner.as_ref().is_some_and(|c| c.is_running()) {
+                return Err(core::Error::Stream("the capture is already running".into()));
+            }
+            *inner = Some(Arc::new(core::AudioCapture::start(self.config.clone())?));
+            Ok(())
+        })
+        .map_err(to_py)
     }
 
     /// The next frame, or ``None`` when ``timeout`` seconds pass first (``None`` waits).
@@ -274,10 +315,11 @@ impl AppAudioCapture {
 
     /// Stops capturing and releases the device. Idempotent.
     fn stop(&self, py: Python<'_>) {
-        let capture = self.inner().clone();
-        if let Some(capture) = capture {
-            py.detach(|| capture.stop());
-        }
+        py.detach(|| {
+            if let Some(capture) = self.inner().as_ref() {
+                capture.stop();
+            }
+        });
     }
 
     #[getter]
@@ -617,7 +659,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("NotInstalledError", py.get_type::<NotInstalledError>())?;
     m.add_class::<AudioFrame>()?;
     m.add_class::<AudioApp>()?;
-    m.add_class::<AppAudioCapture>()?;
+    m.add_class::<AudioCapture>()?;
+    m.add("AppAudioCapture", py.get_type::<AudioCapture>())?;
     m.add_class::<VirtualMicrophone>()?;
     m.add_class::<InputDevice>()?;
     m.add_function(wrap_pyfunction!(list_audio_apps, m)?)?;

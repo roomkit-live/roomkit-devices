@@ -48,7 +48,13 @@ class FakeCapture:
         self.stopped = True
 
     def play(self, value: int) -> None:
-        self.frames.put(SimpleNamespace(data=pcm(value)))
+        self.frames.put(
+            SimpleNamespace(
+                data=pcm(value),
+                audio_source="application_output",
+                timestamp_ns=time.monotonic_ns(),
+            )
+        )
 
 
 class FakeMicrophone:
@@ -237,6 +243,104 @@ async def test_mixing_clips_instead_of_wrapping(
     await until(lambda: len(heard) == 1)
     assert np.all(np.frombuffer(heard[0].data, dtype=np.int16) == 32767)
     await b.disconnect(session)
+
+
+async def test_realtime_exposes_both_inputs_before_its_transport_mix(
+    devices: SimpleNamespace, source: FakeMicSource
+) -> None:
+    b = backend(source)
+    raw: list[AudioFrame] = []
+    mixed: list[AudioFrame] = []
+    b.on_input_frame(lambda _, frame: raw.append(frame))
+    b.on_audio_received(lambda _, frame: mixed.append(frame))
+    session = await b.connect("room", "user", "voice")
+    await b.accept(session, None)
+    try:
+        devices.capture.play(500)
+        await until(lambda: len(mixed) == 1)
+        source.speak(1200)
+        await until(lambda: len(raw) == 2)  # microphone runs even without a new app frame
+        devices.capture.play(-1200)  # overlap cancels completely in the mix
+        await until(lambda: len(mixed) == 2)
+        assert [(f.metadata["audio_source"], f.data) for f in raw] == [
+            ("application_output", pcm(500)),
+            ("local_microphone", pcm(1200)),
+            ("application_output", pcm(-1200)),
+        ]
+        assert all(f.metadata["audio_direction"] == "inbound" for f in raw)
+        assert raw[0].metadata["app_bundle_ids"] == ["us.zoom.xos"]
+        assert mixed[-1].data == pcm(0)
+        assert mixed[-1].metadata["audio_source"] == "mixed"
+        b.set_input_muted(session, True)
+        source.speak(1000)
+        devices.capture.play(2000)
+        await until(lambda: len(mixed) == 3)
+        assert [f.data for f in raw[3:]] == [pcm(0), pcm(2000)]
+        b.set_input_gated(session, True)
+        source.speak(300)
+        b.set_input_gated(session, False)
+        await asyncio.sleep(0)
+        assert len(raw) == 5
+        source.speak(400)  # already queued on the event loop when the observer leaves
+        b.on_input_frame(None)
+        devices.capture.play(100)
+        await until(lambda: len(mixed) == 4)
+        assert len(raw) == 5
+    finally:
+        await b.close()
+
+
+async def test_split_inputs_keep_their_source_clock_mute_and_direction(
+    devices: SimpleNamespace, source: FakeMicSource
+) -> None:
+    b = backend(source)
+    heard: list[tuple[VoiceSession, AudioFrame]] = []
+    b.on_audio_received(lambda session, frame: heard.append((session, frame)))
+    mic, app = await b.connect_inputs(
+        "room",
+        "me",
+        "voice",
+        application_participant_id="meeting",
+        metadata={"audio_source": "spoofed"},
+    )
+    assert mic.metadata["audio_source"] == "local_microphone"
+    assert mic.metadata["audio_direction"] == "bidirectional"
+    assert mic.metadata["audio_outputs"] == ["virtual_microphone", "local_monitor"]
+    assert app.metadata["audio_source"] == "application_output"
+    assert app.metadata["audio_direction"] == "inbound"
+    assert app.metadata["audio_outputs"] == []
+    assert app.metadata["app_bundle_ids"] == ["us.zoom.xos"]
+    await b.start_listening(mic)
+
+    devices.capture.play(4000)  # the colleague is the first person to speak
+    await until(lambda: len(heard) == 1)
+    assert heard[0][0] is app
+    source.speak(1200)  # local capture also runs when the application produces no frames
+    await until(lambda: len(heard) == 2)
+    source.speak(900)
+    devices.capture.play(2000)
+    await until(lambda: len(heard) == 4)
+    assert [f.data for s, f in heard if s is mic] == [pcm(1200), pcm(900)]
+    assert [f.data for s, f in heard if s is app] == [pcm(4000), pcm(2000)]
+    for s, frame in heard:
+        assert frame.metadata["audio_source"] == s.metadata["audio_source"]
+        assert frame.metadata["audio_direction"] == "inbound"
+
+    b.set_input_muted(mic, True)
+    source.speak(700)
+    devices.capture.play(500)
+    await until(lambda: len(heard) == 6)
+    assert {s.id: f.data for s, f in heard[4:]} == {mic.id: pcm(0), app.id: pcm(500)}
+    await b.send_audio(app, pcm(1))
+    await b.send_audio(mic, pcm(2))
+    assert [data for data, *_ in devices.microphone.writes] == [pcm(2)]
+    await b.disconnect(app)
+    assert devices.capture.stopped and devices.microphone.stopped
+    assert b.list_sessions("room") == []
+    assert mic.state == app.state == "ended"
+    again = await b.connect("room", "user", "voice")
+    assert again.metadata["audio_source"] == "mixed"
+    await b.close()
 
 
 async def test_muted_the_person_is_left_out_the_call_still_heard(
