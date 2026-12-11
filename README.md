@@ -206,6 +206,29 @@ Read `frame.metadata["audio_source"]` on each frame, including during overlap.
   pipeline AEC, no half-duplex, no window after each reply where speech is dropped. On
   speakers the microphone hears it and the call's own audio: wear headphones.
 
+## Lower the other applications during a session
+
+`roomkit_devices.focus.SystemDucking` is RoomKit's `DuckingProvider` (RFC §12.13). Give it to
+an `AudioFocus`: a local transport built with that focus lowers every other application while a
+session lasts, and brings them back when it ends. Install the wheel with its `focus` extra.
+
+```python
+from roomkit.voice import AudioFocus, AudioFocusConfig
+from roomkit.voice.backends import LocalAudioBackend
+from roomkit_devices.focus import SystemDucking
+
+focus = AudioFocus(SystemDucking(), AudioFocusConfig(level_db=-15.0, fade_ms=300))
+backend = LocalAudioBackend(audio_focus=focus)
+```
+
+It lowers them through `OutputDucker` (macOS 14.2 or later, the System Audio Recording
+permission): every other application is taken off the speakers by a muted process tap and
+played again lower on the default output, followed when it changes. This process, the
+assistant's voice, is never lowered; macOS releases the tap when the process ends, so nothing
+stays lowered after a crash. Without the permission, `lower` raises `PermissionError` before
+changing anything, and the session goes on at the others' own level (`focus.error` says why).
+Leave the focus out of a session that joins a call: lowering the others would lower the call.
+
 ## Development
 
 ```bash

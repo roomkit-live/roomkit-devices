@@ -2,8 +2,8 @@
 
 Hear what an application plays (a video call, without the music or the notifications), speak
 through RoomKit Microphone, a virtual input the call can pick, lower what other applications play
-while the assistant talks, and — coming next — show through a virtual camera. One Rust core
-for every OS; macOS first.
+while the assistant talks (``roomkit_devices.focus``), and — coming next — show through a
+virtual camera. One Rust core for every OS; macOS first.
 """
 
 from roomkit_devices._native import (
