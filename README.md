@@ -20,11 +20,11 @@ On an Apple silicon Mac with Python 3.12 or later, install the prebuilt wheel fr
 an application's sound requires macOS 14.2 or later.
 
 ```bash
-python -m pip install 'roomkit-devices==0.2.0'
+python -m pip install 'roomkit-devices==0.3.0'
 ```
 
 RoomKit Microphone also needs the system audio driver. Download the **Source code** archive
-from the [v0.2.0 release](https://github.com/roomkit-live/roomkit-devices/releases/tag/v0.2.0)
+from the [v0.3.0 release](https://github.com/roomkit-live/roomkit-devices/releases/tag/v0.3.0)
 and follow [Installing the driver](#installing-the-driver).
 
 ## Hear an application
@@ -161,7 +161,7 @@ the feed stays out of every device list. The local build is signed for this Mac 
 to include `roomkit[local-audio]`.
 
 ```bash
-python -m pip install 'roomkit-devices[call]==0.2.0'
+python -m pip install 'roomkit-devices[call]==0.3.0'
 ```
 
 ```python
@@ -211,6 +211,10 @@ Read `frame.metadata["audio_source"]` on each frame, including during overlap.
 `roomkit_devices.focus.SystemDucking` is RoomKit's `DuckingProvider` (RFC §12.13). Give it to
 an `AudioFocus`: a local transport built with that focus lowers every other application while a
 session lasts, and brings them back when it ends. Install the wheel with its `focus` extra.
+
+```bash
+python -m pip install 'roomkit-devices[focus]==0.3.0'
+```
 
 ```python
 from roomkit.voice import AudioFocus, AudioFocusConfig

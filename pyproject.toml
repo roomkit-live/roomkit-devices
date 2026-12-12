@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "roomkit-devices"
-version = "0.2.0"
+version = "0.3.0"
 description = "Desktop devices for an AI assistant: hear an application, speak through a virtual microphone, show through a virtual camera."
 readme = "README.md"
 license = "MIT"
@@ -35,11 +35,6 @@ manifest-path = "crates/roomkit-devices-py/Cargo.toml"
 python-source = "python"
 module-name = "roomkit_devices._native"
 features = ["pyo3/extension-module"]
-
-[tool.uv.sources]
-# roomkit's main until 0.122 is on PyPI (its audio focus, for the `focus` extra): then drop
-# this source, the minimum versions stay.
-roomkit = { git = "https://github.com/roomkit-live/roomkit", rev = "f8369de2d633ddd637241ae874138df7f54281ac" }
 
 [tool.uv]
 # Rebuild the extension whenever the Rust changes.

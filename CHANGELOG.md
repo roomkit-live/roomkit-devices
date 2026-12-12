@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
-- `OutputDucker` lowers what other applications play while an assistant talks, and brings it back (macOS).
+- `OutputDucker` lowers what other applications play while an assistant talks, and brings it back (macOS 14.2 or later).
 - `roomkit_devices.focus.SystemDucking` is the ducking provider of RoomKit's audio focus: a local voice session lowers the other applications while it lasts. The `focus` extra brings roomkit 0.122.
+- The RoomKit Microphone driver from 0.1.0 also works with this release.
+
+[GitHub release](https://github.com/roomkit-live/roomkit-devices/releases/tag/v0.3.0) · [PyPI distributions](https://pypi.org/project/roomkit-devices/0.3.0/#files)
 
 ## 0.2.0
 
