@@ -24,7 +24,9 @@ _PLAYER = {
     "darwin": ["afplay"],
     "linux": ["paplay", "--latency-msec=30"],
     "win32": [
-        sys.executable,
+        # The Windows venv launcher spawns a child that owns the audio
+        # session. Start the interpreter directly so Popen.pid owns it.
+        getattr(sys, "_base_executable", sys.executable),
         "-c",
         "import sys, winsound; winsound.PlaySound(sys.argv[1], winsound.SND_FILENAME)",
     ],
@@ -137,8 +139,8 @@ def test_ducks_and_restores_the_other_applications() -> None:
     assert time.monotonic() - started < 1.0
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="uses PulseAudio clients")
-def test_linux_filters_simultaneous_players_and_follows_their_exit(tmp_path: Path) -> None:
+@pytest.mark.skipif(sys.platform not in {"linux", "win32"}, reason="uses per-process streams")
+def test_filters_simultaneous_players_and_follows_their_exit(tmp_path: Path) -> None:
     tone, silence = tmp_path / "tone.wav", tmp_path / "silence.wav"
     _tone(tone, seconds=6)
     _tone(silence, seconds=6, hz=0)
