@@ -395,6 +395,13 @@ already uses **RoomKit Camera**, keep it selected. The script starts streaming
 immediately and does not wait for input. On macOS the color bars and RoomKit
 footer return when the script stops. A video app may mirror its own preview.
 
+To check the camera in Chrome, start the producer, open the Google Meet
+preview and select **RoomKit Camera**. The ball should trace a figure eight.
+If the camera is missing, reload the page while the producer is running.
+On Linux and Windows, a second app may fail to open the camera while the
+first app is using it. Close the first preview or capture tool, leave the
+producer running and retry in the second app.
+
 ```python
 from collections.abc import Iterable
 from roomkit.video import VideoFrame
