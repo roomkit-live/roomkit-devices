@@ -476,7 +476,10 @@ uv run python examples/speak.py --passthrough --seconds 60   # + relay your micr
 
 `uv sync` rebuilds the extension when Rust, C or C++ source files change (`[tool.uv] cache-keys`).
 Set `ROOMKIT_DEVICES_LIVE=1` for tests that play a tone via `afplay`, `paplay` or
-`winsound`. Virtual microphone tests run when the cable or driver is installed.
+`winsound`. On macOS CI, the three process tap lifecycle tests also need this
+flag and prior audio capture permission. To exercise them on an authorized Mac
+without playing a tone, run `ROOMKIT_DEVICES_LIVE=1 uv run pytest tests/test_api.py`.
+Virtual microphone tests run when the cable or driver is installed.
 Use `ROOMKIT_DEVICES_ISOLATED=1` only with a dedicated Linux test server. It enables
 extra assertions about silence and changes test stream volumes.
 Video tests use in-memory devices by default. After building the verifier on macOS

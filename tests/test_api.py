@@ -13,13 +13,15 @@ import pytest
 
 import roomkit_devices as rd
 
-# Even a tap for an absent app can prompt for consent. An unattended Mac
-# cannot dismiss that dialog. Keep exercising the tap on authorized runners.
+# Even an absent app opens a real Core Audio tap. On hosted Macs the permission
+# preflight can report a grant while starting the tap still blocks.
 needs_process_tap = pytest.mark.skipif(
     sys.platform == "darwin"
     and bool(os.environ.get("CI"))
-    and rd.audio_capture_permission() != "granted",
-    reason="Core Audio process taps need prior consent on unattended Macs",
+    and (
+        os.environ.get("ROOMKIT_DEVICES_LIVE") != "1" or rd.audio_capture_permission() != "granted"
+    ),
+    reason="macOS CI needs ROOMKIT_DEVICES_LIVE=1 and audio capture permission for process taps",
 )
 
 
