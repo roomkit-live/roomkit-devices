@@ -5,7 +5,9 @@
 
 using roomkit::AudioBridge;
 
+void testWaveBuffers();
 int main() {
+    testWaveBuffers();
     AudioBridge bridge;
     bridge.reset();
     constexpr ULONG lag = AudioBridge::Delay;

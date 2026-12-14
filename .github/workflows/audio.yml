@@ -31,7 +31,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $msi = Get-Item target\installers\*.msi
           .\packaging\windows\Test-Installer.ps1 -Installer $msi.FullName
-      - name: Test the microphone buffer and build it with the Windows Driver Kit
+      - name: Test the microphone streams and validate the unsigned WaveRT package
         if: runner.os == 'Windows'
         run: |
           .\windows\microphone\Get-Wdk.ps1

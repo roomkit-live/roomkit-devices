@@ -1,16 +1,16 @@
 # Native Windows microphone prototype
 
-The goal for 0.6.0 is to let RoomKit send audio into a Windows call without
-a third-party cable. The adapter will expose a playback endpoint called
-**RoomKit Microphone Feed** and a recording endpoint called **RoomKit Microphone**.
-The existing WASAPI sender writes to the feed. A conferencing app records
-from the microphone.
+This Windows 11 x64 PortCls driver targets two WaveRT endpoints for 0.6.0.
+RoomKit sends audio to the **RoomKit Microphone Feed** playback device. A
+call records from **RoomKit Microphone**. Both endpoints share one clock.
 
-This directory contains the audio buffer and tests. It builds a static
-library. It does not install an audio device. For current calls follow the
-[Windows cable setup](../../README.md#windows-cable).
+The build produces an **unsigned development package**. The stream engine
+has passed synthetic tests and the package has passed WDK checks. Loading
+the driver and recording from it in a call still require validation on an
+isolated test system. Keep using the [Windows cable](../../README.md#windows-cable)
+for current calls. The camera MSI does not install audio components.
 
-## Build on Windows x64
+## Build and validate
 
 Use Visual Studio C++ Build Tools and a Windows 11 SDK. From the repository
 root run the following commands in PowerShell.
@@ -21,35 +21,44 @@ root run the following commands in PowerShell.
 ```
 
 The helper verifies and unpacks Microsoft's Windows Driver Kit (WDK)
-NuGet package in `target\wdk`. To use existing headers instead, skip the
-download and set `WDK_ROOT` to the directory containing `Include` and
-`WDK_VERSION` to the matching SDK version. The build runs synthetic tests,
-then compiles the same code with MSVC's `/kernel` option and creates
-`target\microphone\RoomKitAudioBridge.lib`. To run only the user-mode tests
-use `build.cmd test`. Neither build touches the audio endpoints.
+NuGet package in `target\wdk`. To use an existing WDK instead, skip the
+download and set `WDK_ROOT` to its root and `WDK_VERSION` to the matching
+SDK version. The build runs the stream tests, compiles the driver with
+MSVC's `/kernel` option, checks the INF using InfVerif, validates the
+driver APIs with ApiValidator and generates an unsigned catalog with
+Inf2Cat. The output in `target\microphone\package` contains
+`RoomKitAudio.sys`, `RoomKitAudio.inf` and `RoomKitAudio.cat`. Changing
+the INF or driver requires regenerating the catalog.
 
-## Driver integration
+Run `windows\microphone\build.cmd test` for just the user-mode tests.
+Neither command registers a device or changes Windows security settings.
 
-- Allocate one aligned bridge in nonpaged memory per adapter. Reset it before
-  use and on timeline changes, with both streams stopped. One render stream
-  feeds one capture stream. Shared-mode clients mix in the audio engine.
-- Use one monotonic epoch for both streams. Convert 100 ns ticks to absolute
-  48 kHz frame positions with `frameAt`. Advance by the number of frames
-  transferred. Split wrapping DMA buffers into two contiguous spans.
-- The initial format is mono signed PCM16. Each capture frame consumes the
-  render frame 480 samples earlier, a 10 ms offset. Missing, overwritten or
-  already consumed slots produce silence. The transport has no locks, heap
-  allocations or floating-point operations in the transfer path.
+## Audio path
 
-## Remaining work
+- `Driver.cpp` registers a WaveRT filter and a topology filter for each
+  direction. The reference strings and terminal pin GUIDs correspond to
+  the interfaces and names in `RoomKitAudio.inf`. The hardware ID is
+  `ROOT\RoomKitAudio`. Each side exposes one host stream to the audio engine.
+- `Stream.cpp` manages the PortCls page mappings, state transitions and
+  notifications. One timer serves both endpoints while either is running.
+  The timer and position queries advance both streams under the same lock.
+  Buffer removal detaches the mapping under that lock before releasing pages.
+- `WaveBuffers.cpp` advances the two cyclic buffers by absolute frame
+  position. It handles different buffer sizes, packet boundaries and missed
+  callbacks. A long stall clears stale samples in bounded time.
+- `AudioBridge.cpp` transfers 48 kHz mono PCM16 with a 480-frame offset
+  (10 ms). A missing, overwritten or already consumed sample yields silence.
+  Both sides reset the delay line when a stream enters or leaves RUN.
 
-1. Implement the PortCls adapter, WaveRT and topology miniports, endpoint
-   descriptors, timer notifications and stream lifecycle. Microsoft's
-   [SysVAD sample](https://learn.microsoft.com/en-us/samples/microsoft/windows-driver-samples/sysvad-virtual-audio-device-driver-sample/)
-   describes this architecture.
-2. Build the driver and INF, then test the pair on an isolated machine.
-   Check for stale samples after close, restart and sleep. Verify audio in
-   both WASAPI and a browser call, including cases with no active writer.
-3. Complete [Windows driver signing](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-reqs)
-   and test install, upgrade and removal. Keep existing cable configurations
-   working. The camera MSI currently contains only the camera.
+## Next validation on an isolated Windows test machine
+
+1. Use a development package signed for the test environment. Take a
+   snapshot before creating the root device. Verify both endpoint names,
+   data flow directions, format negotiation and unchanged default devices.
+2. Set `ROOMKIT_FEED_NAME` and `ROOMKIT_MICROPHONE_NAME` to the exact
+   WASAPI friendly names. Run `python examples/speak.py --tone 3` with
+   the virtual microphone selected in a recorder. Check tone, silence
+   after close, reopening, sleep and resume, and a browser call.
+3. Check upgrade and removal. Complete the
+   [Microsoft driver signing process](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-reqs)
+   before distributing the driver. Keep explicit cable configurations working.

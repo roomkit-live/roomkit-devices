@@ -216,8 +216,10 @@ The feed must be the playback end of the cable and the microphone its recording 
 RoomKit checks both endpoints and never falls back to the default speakers.
 
 The [native Windows microphone prototype](windows/microphone/README.md) for
-0.6.0 currently builds and tests the audio buffer. The Windows camera MSI
-does not install a microphone. Continue using a virtual cable for calls.
+0.6.0 builds an unsigned WaveRT driver package for Windows 11 x64. The
+stream tests and WDK checks run in CI. On-device validation and signing
+are pending. Continue using a virtual cable for calls. The camera MSI
+only installs the camera.
 
 ### Installing the driver
 
@@ -519,7 +521,7 @@ python/roomkit_devices/      Python package, asyncio helper and stubs
   video.py                   RoomKit VideoFrame and video backend adapter
 macos/                       Swift camera extension, activation app and native tests
 windows/                     Media Foundation source and native verifier
-windows/microphone/          Windows audio bridge prototype and WDK tests
+windows/microphone/          Windows WaveRT microphone prototype and WDK tests
 scripts/camera-macos.sh      build, activate and check the native camera
 scripts/camera-windows.ps1   register or remove the Windows camera component
 scripts/camera-linux.sh      load and unload a dedicated loopback
