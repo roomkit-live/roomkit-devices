@@ -311,16 +311,25 @@ Leave the focus out of a session that joins a call: lowering the others would lo
 ## Send RoomKit video to a virtual camera
 
 This Python preview is available from this checkout. Release 0.4.0 covers audio.
-The optional `video` extra uses [pyvirtualcam](https://letmaik.github.io/pyvirtualcam/)
-to send frames to an existing camera. Install and enable the virtual device first.
-Use OBS Virtual Camera on macOS or Windows, Unity Capture on Windows, or a dedicated
-v4l2loopback output on Linux. Close any other writer to that device.
+To see the moving color bars without a camera driver, run the example with Python
+and Tk on a desktop. In Zoom or Meet, share the **RoomKit Preview** window.
+Window sharing leaves the camera picker unchanged.
 
 ```bash
-python -m pip install '.[video]'
-python examples/virtual_camera.py --seconds 30
+uv run --extra video python examples/virtual_camera.py --preview --seconds 120
+```
+
+To select the output as a webcam, install a virtual device supported by
+[pyvirtualcam](https://github.com/letmaik/pyvirtualcam#installation). This branch
+does not install a RoomKit camera driver. On macOS, install OBS Studio 30 or later,
+start its virtual camera once, approve the extension in System Settings, then stop
+the virtual camera and quit OBS. Use OBS Virtual Camera or Unity Capture on Windows,
+or a dedicated v4l2loopback device on Linux. Close other writers before running the demo.
+
+```bash
+uv run --extra video python examples/virtual_camera.py --seconds 30
 # For a specific Linux loopback device
-python examples/virtual_camera.py --device /dev/video42
+uv run --extra video python examples/virtual_camera.py --device /dev/video42
 ```
 
 The example prints the device name to select in a call and sends moving color bars.
