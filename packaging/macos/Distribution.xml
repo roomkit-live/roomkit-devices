@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>RoomKit Devices</title>
+  <welcome file="Welcome.html" mime-type="text/html"/>
+  <conclusion file="Conclusion.html" mime-type="text/html"/>
+  <options customize="always" require-scripts="false" hostArchitectures="arm64"/>
+  <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+  <volume-check><allowed-os-versions><os-version min="12.3"/></allowed-os-versions></volume-check>
+  <choices-outline>
+    <line choice="camera"/>
+    <line choice="audio"/>
+  </choices-outline>
+  <choice id="camera" title="RoomKit Camera" description="Install the app that manages the camera extension. Open RoomKit Devices after installation to enable it.">
+    <pkg-ref id="com.roomkit.devices.pkg.camera"/>
+  </choice>
+  <choice id="audio" title="RoomKit Microphone" description="Install the virtual microphone and its hidden audio feed. Restart your Mac before first use.">
+    <pkg-ref id="com.roomkit.devices.pkg.audio"/>
+  </choice>
+  <pkg-ref id="com.roomkit.devices.pkg.camera">Camera.pkg</pkg-ref>
+  <pkg-ref id="com.roomkit.devices.pkg.audio" onConclusion="RecommendRestart">Audio.pkg</pkg-ref>
+</installer-gui-script>

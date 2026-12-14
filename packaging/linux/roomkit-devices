@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+helpers=/usr/lib/roomkit-devices
+usage() {
+  echo 'Usage: roomkit-devices status | {camera|microphone} {install|uninstall}' >&2
+  exit 2
+}
+[[ $# -eq 2 || ($# -eq 1 && $1 == status) ]] || usage
+case "$*" in
+  'camera install'|'camera uninstall')
+    if [[ $2 == install ]] && [[ ! -d /sys/module/v4l2loopback ]] && ! modinfo v4l2loopback >/dev/null 2>&1; then
+      echo 'Install v4l2loopback for the running kernel (for example, v4l2loopback-dkms), then retry.' >&2
+      exit 1
+    fi
+    exec "$helpers/camera-linux.sh" "$2" ;;
+  'microphone install'|'microphone uninstall')
+    if [[ $EUID == 0 ]]; then
+      echo 'Run as the desktop user, without sudo, to access the audio session.' >&2
+      exit 1
+    fi
+    exec "$helpers/microphone-linux.sh" "$2" ;;
+  status)
+    found=false
+    for node in /sys/devices/virtual/video4linux/video*; do
+      if [[ -r $node/name ]] && grep -Fxq 'RoomKit Camera' "$node/name"; then
+        device="/dev/${node##*/}"
+        if [[ -r $device && -w $device ]]; then
+          echo "RoomKit Camera on $device"
+        else
+          echo "RoomKit Camera loaded but $device is not accessible."
+        fi
+        found=true
+      fi
+    done
+    if ! "$found"; then echo "RoomKit Camera is not loaded."; fi
+    if ! sources=$(pactl list short sources 2>/dev/null); then
+      echo "No audio session available."
+    elif awk '$2 == "roomkit_microphone" {found=1} END {exit !found}' <<<"$sources"; then
+      echo "RoomKit Microphone is available."
+    else
+      echo "RoomKit Microphone is not loaded."
+    fi ;;
+  *) usage ;;
+esac

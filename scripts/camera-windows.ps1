@@ -20,6 +20,9 @@ $identity = [Security.Principal.WindowsPrincipal]::new([Security.Principal.Windo
 if (![Environment]::Is64BitProcess -or !$identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw "Use a 64-bit PowerShell running as Administrator."
 }
+if (Get-ItemPropertyValue 'HKLM:\SOFTWARE\RoomKit\Devices' CameraProductCode -ErrorAction SilentlyContinue) {
+    throw "RoomKit Camera is managed by Windows Installer. Use Installed apps to remove it."
+}
 if ((Test-Path $key) -and (!(Test-Path $server) -or (Get-Item $server).GetValue("") -ne $dll)) {
     throw "The camera CLSID is already in use by another component."
 }

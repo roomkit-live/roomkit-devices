@@ -39,6 +39,9 @@ For video, follow the [RoomKit Camera setup](#send-roomkit-video-to-a-virtual-ca
 The Python wheel provides the video sender. The camera also needs a system component
 on each platform.
 
+The [system installer guide](packaging/README.md) covers the macOS package,
+Windows camera MSI and Debian/Ubuntu setup tools under development.
+
 ### Build from source
 
 Download the **Source code** archive from the
