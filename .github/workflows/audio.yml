@@ -31,6 +31,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $msi = Get-Item target\installers\*.msi
           .\packaging\windows\Test-Installer.ps1 -Installer $msi.FullName
+      - name: Test the microphone buffer and build it with the Windows Driver Kit
+        if: runner.os == 'Windows'
+        run: |
+          .\windows\microphone\Get-Wdk.ps1
+          .\windows\microphone\build.cmd
       - name: Install Linux audio dependencies
         if: runner.os == 'Linux'
         run: |
