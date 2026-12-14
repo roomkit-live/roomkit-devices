@@ -11,7 +11,7 @@ The Rust core processes audio outside Python's GIL.
 | Local microphone | Core Audio | PulseAudio / PipeWire-Pulse | WASAPI |
 | Virtual microphone and passthrough | RoomKit AudioServerPlugIn | RoomKit source and feed | Installed virtual audio cable |
 | Lower other apps | Muted process tap (14.2+) | Stream volumes | Session volumes |
-| Virtual camera | planned: CoreMediaIO Camera Extension | planned: v4l2loopback | planned: `MFCreateVirtualCamera` |
+| [Virtual camera output](#send-roomkit-video-to-a-virtual-camera) (Python preview) | OBS Virtual Camera | v4l2loopback | OBS Virtual Camera or Unity Capture |
 
 ## Install
 
@@ -308,6 +308,45 @@ stays lowered after a crash. Without the permission, `lower` raises `PermissionE
 changing anything, and the session goes on at the others' own level (`focus.error` says why).
 Leave the focus out of a session that joins a call: lowering the others would lower the call.
 
+## Send RoomKit video to a virtual camera
+
+This Python preview is available from this checkout. Release 0.4.0 covers audio.
+The optional `video` extra uses [pyvirtualcam](https://letmaik.github.io/pyvirtualcam/)
+to send frames to an existing camera. Install and enable the virtual device first.
+Use OBS Virtual Camera on macOS or Windows, Unity Capture on Windows, or a dedicated
+v4l2loopback output on Linux. Close any other writer to that device.
+
+```bash
+python -m pip install '.[video]'
+python examples/virtual_camera.py --seconds 30
+# For a specific Linux loopback device
+python examples/virtual_camera.py --device /dev/video42
+```
+
+The example prints the device name to select in a call and sends moving color bars.
+It opens no webcam. To send the output of a RoomKit avatar or video pipeline, pass
+each decoded `roomkit.video.VideoFrame` to `write`.
+
+```python
+from collections.abc import Iterable
+
+from roomkit.video import VideoFrame
+from roomkit_devices.video import VirtualCamera
+
+
+def send_frames(frames: Iterable[VideoFrame]) -> None:
+    with VirtualCamera(width=1280, height=720, fps=30, codec="raw_rgb24") as camera:
+        for frame in frames:
+            camera.write(frame)
+            camera.sleep_until_next_frame()
+```
+
+Use a single producer thread. For live input that already arrives at the desired rate,
+omit the sleep. The camera accepts tightly packed `raw_rgb24`, `raw_bgr24`, `raw_yuv420p`
+(I420) or `raw_nv12` frames. Keep the dimensions even and fixed. Resize or decode in
+RoomKit before writing. The adapter leaves capture, mixing and synchronization to the
+caller. The Rust library and the base Python installation keep their audio-only APIs.
+
 ## Development
 
 ```bash
@@ -327,6 +366,10 @@ Set `ROOMKIT_DEVICES_LIVE=1` for tests that play a tone via `afplay`, `paplay` o
 `winsound`. Virtual microphone tests run when the cable or driver is installed.
 Use `ROOMKIT_DEVICES_ISOLATED=1` only with a dedicated Linux test server. It enables
 extra assertions about silence and changes test stream volumes.
+The video tests use an in-memory device. To check color and frame changes through
+an idle Linux loopback camera, run
+`ROOMKIT_DEVICES_TEST_CAMERA=/dev/video42 uv run pytest tests/test_video_live.py -q`
+with that device's path. The test writes synthetic frames and reads them back.
 
 ## Layout
 
@@ -343,8 +386,10 @@ crates/roomkit-devices/      the Rust library (usable from Rust directly: luge-d
   src/windows/               WASAPI endpoints, sessions and process trees
 crates/roomkit-audio-driver/ the macOS audio driver (AudioServerPlugIn, a cdylib) + Info.plist
 crates/roomkit-devices-py/   PyO3 binding → roomkit_devices._native
-python/roomkit_devices/      the Python package (re-exports, asyncio helper, stubs,
-                             call.py: the RoomKit backend)
+python/roomkit_devices/      Python package, asyncio helper and stubs
+  call.py                    the RoomKit call audio backend
+  focus.py                   the RoomKit ducking provider
+  video.py                   optional Python output for RoomKit video frames
 scripts/driver.sh            build, install, uninstall the macOS driver
 scripts/microphone-linux.sh  install and remove the Linux virtual microphone
 ```
@@ -354,7 +399,7 @@ scripts/microphone-linux.sh  install and remove the Linux virtual microphone
 1. **Virtual camera (macOS)** — a CoreMediaIO Camera Extension fed through its sink stream,
    activated by a small signed helper app ("RoomKit Devices.app") that also installs the
    audio driver. Needs an Apple Developer ID.
-2. Virtual cameras for Linux and Windows.
+2. Native Rust camera output for Linux and Windows.
 
 ## Known gaps
 

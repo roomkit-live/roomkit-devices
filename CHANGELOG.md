@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The optional Python `video` extra sends raw RoomKit video frames to an existing virtual camera through pyvirtualcam. The example sends color bars without opening a webcam.
+
 ## 0.4.0
 
 - Linux and Windows support application, system and microphone capture, device and process discovery, and per-application ducking through the existing Rust and Python APIs.

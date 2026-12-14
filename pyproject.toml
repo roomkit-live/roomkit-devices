@@ -23,6 +23,8 @@ classifiers = [
 call = ["roomkit[local-audio]>=0.100"]
 # The audio focus's ducking provider (roomkit_devices.focus).
 focus = ["roomkit>=0.122"]
+# Send RoomKit frames to an existing virtual camera.
+video = ["roomkit>=0.122", "numpy>=1.26", "pyvirtualcam>=0.15"]
 
 [project.urls]
 Repository = "https://github.com/roomkit-live/roomkit-devices"
@@ -30,7 +32,10 @@ Releases = "https://github.com/roomkit-live/roomkit-devices/releases"
 
 [dependency-groups]
 # Exercise the optional RoomKit backend in the development environment.
-dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.11", "roomkit[local-audio]>=0.100"]
+dev = [
+    "pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6", "mypy>=1.11",
+    "roomkit[local-audio]>=0.100", "pyvirtualcam>=0.15",
+]
 
 [tool.maturin]
 manifest-path = "crates/roomkit-devices-py/Cargo.toml"

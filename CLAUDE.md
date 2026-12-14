@@ -2,7 +2,8 @@
 
 Rust core + PyO3 binding giving a desktop AI assistant its devices: hear an application,
 speak through a virtual microphone and lower other applications. Core Audio, PulseAudio
-(including PipeWire-Pulse) and WASAPI share the same API. Virtual cameras are planned.
+(including PipeWire-Pulse) and WASAPI share the same API. The optional Python video
+adapter sends RoomKit frames to an existing virtual camera.
 
 ## Commands
 
@@ -38,6 +39,9 @@ cargo run --example mic_loopback                # RoomKit Microphone end to end 
 - `python/roomkit_devices` — re-exports, `aio.frames()`, `_native.pyi` (keep it in step with
   the binding), `call.py` — `CallAudioBackend`, the RoomKit backend. It imports roomkit, so
   `__init__` never imports it; tests run it against fake devices (`tests/test_call.py`).
+- `python/roomkit_devices/video.py` — optional `VirtualCamera` output through pyvirtualcam.
+  Keep video imports out of `__init__`. Tests use an in-memory device unless an explicit
+  Linux loopback device is supplied via `ROOMKIT_DEVICES_TEST_CAMERA`.
 
 ## Rules
 
