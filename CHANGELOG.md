@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - Rust and Python now publish RoomKit video frames through a shared native virtual camera API. The output is 1280 × 720 with aspect-preserving scaling for RGB24, BGR24, I420 and NV12 inputs.
 - RoomKit Camera on macOS uses a Core Media I/O extension and activation app. Version 0.2 adds an input stream and restores the moving test pattern when the producer leaves.
 - Windows 11 x64 uses a Media Foundation source and a session camera. Linux uses a dedicated v4l2loopback device.
 - The Python `video` extra uses the native driver by default. For explicit pyvirtualcam backends, install `video-legacy`.
+
+[GitHub release](https://github.com/roomkit-live/roomkit-devices/releases/tag/v0.5.0) · [PyPI distributions](https://pypi.org/project/roomkit-devices/0.5.0/#files)
 
 ## 0.4.0
 

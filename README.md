@@ -1,8 +1,9 @@
 # roomkit-devices
 
-RoomKit Devices gives Rust and Python applications access to desktop audio and virtual cameras on macOS,
-Linux and Windows. Capture a call and the local microphone separately, record system
-audio, speak through a virtual microphone or lower other apps while an assistant talks.
+RoomKit Devices gives Rust and Python applications access to desktop audio and virtual
+cameras on macOS, Linux and Windows. Send RoomKit video to a call, capture the call and
+the local microphone separately, record system audio, speak through a virtual microphone
+or lower other apps while an assistant talks.
 The Rust core processes audio outside Python's GIL.
 
 | | macOS | Linux | Windows |
@@ -11,7 +12,7 @@ The Rust core processes audio outside Python's GIL.
 | Local microphone | Core Audio | PulseAudio / PipeWire-Pulse | WASAPI |
 | Virtual microphone and passthrough | RoomKit AudioServerPlugIn | RoomKit source and feed | Installed virtual audio cable |
 | Lower other apps | Muted process tap (14.2+) | Stream volumes | Session volumes |
-| [RoomKit Camera](#send-roomkit-video-to-a-virtual-camera) (in this checkout) | Core Media I/O extension | v4l2loopback | Media Foundation, Windows 11 x64 |
+| [RoomKit Camera](#send-roomkit-video-to-a-virtual-camera) | Core Media I/O extension (12.3+) | v4l2loopback | Media Foundation, Windows 11 x64 |
 
 ## Install
 
@@ -19,9 +20,11 @@ Use Python 3.12 or later. Prebuilt wheels are available for Apple silicon Macs,
 64-bit Windows (x86-64) and x86-64 Linux with glibc 2.28 or later.
 
 ```bash
-python -m pip install 'roomkit-devices==0.4.0'
+python -m pip install 'roomkit-devices==0.5.0'
 # Optional RoomKit integrations
-python -m pip install 'roomkit-devices[call,focus]==0.4.0'
+python -m pip install 'roomkit-devices[call,focus]==0.5.0'
+# RoomKit video frames and the virtual camera example
+python -m pip install 'roomkit-devices[video]==0.5.0'
 ```
 
 - **Linux** needs PulseAudio or PipeWire with its PulseAudio service. Install
@@ -32,12 +35,15 @@ python -m pip install 'roomkit-devices[call,focus]==0.4.0'
 Application and system capture work without a virtual microphone. To speak into a call,
 set up the [Linux source](#linux-source), the [Windows cable](#windows-cable) or
 the [macOS driver](#installing-the-driver).
+For video, follow the [RoomKit Camera setup](#send-roomkit-video-to-a-virtual-camera).
+The Python wheel provides the video sender. The camera also needs a system component
+on each platform.
 
 ### Build from source
 
 Download the **Source code** archive from the
-[v0.4.0 release](https://github.com/roomkit-live/roomkit-devices/releases/tag/v0.4.0)
-for the scripts, examples and macOS driver. To build this checkout, use a Rust toolchain
+[v0.5.0 release](https://github.com/roomkit-live/roomkit-devices/releases/tag/v0.5.0)
+for the scripts, examples and native driver sources. To build this checkout, use a Rust toolchain
 supporting edition 2024. On Debian or Ubuntu install `libpulse-dev pkg-config`. Windows
 builds use the MSVC Rust toolchain and the Visual Studio C++ build tools.
 
@@ -310,9 +316,14 @@ Leave the focus out of a session that joins a call: lowering the others would lo
 
 ## Send RoomKit video to a virtual camera
 
-The native video API is available in this checkout. The published 0.4.0 release
-covers audio. Set up the camera once on your platform, then run the example
-before selecting **RoomKit Camera** in your video app.
+RoomKit Camera publishes a 1280 × 720 stream at 30 fps without OBS. The native
+sender accepts RGB24, BGR24, I420 and NV12 frames and preserves the aspect ratio.
+
+1. Install `roomkit-devices[video]==0.5.0` and extract the
+   [v0.5.0 source archive](https://github.com/roomkit-live/roomkit-devices/archive/refs/tags/v0.5.0.zip).
+2. From the extracted directory, follow the setup instructions for
+   [macOS](#macos-123-or-later), [Windows](#windows-11-x64) or [Linux](#linux).
+3. [Start the example](#run-a-producer), then select **RoomKit Camera** in your video app.
 
 ### macOS 12.3 or later
 
@@ -383,11 +394,15 @@ The writer checks sysfs and the V4L2 driver before configuring NV12 output.
 
 ### Run a producer
 
+Run the example from the source directory with the `video` extra installed.
+
 ```bash
-uv run --extra video python examples/virtual_camera.py --seconds 120
+python examples/virtual_camera.py --seconds 120
 # Window-only preview using Tk
-uv run --extra video python examples/virtual_camera.py --preview --seconds 120
+python examples/virtual_camera.py --preview --seconds 120
 ```
+
+In a development checkout, use `uv run --extra video python examples/virtual_camera.py --seconds 120`.
 
 The example sends a moving turquoise ball on a dark blue background, with a
 progress bar along the bottom. It never opens a physical webcam. If your call
