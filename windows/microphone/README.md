@@ -55,10 +55,19 @@ Neither command registers a device or changes Windows security settings.
 1. Use a development package signed for the test environment. Take a
    snapshot before creating the root device. Verify both endpoint names,
    data flow directions, format negotiation and unchanged default devices.
-2. Set `ROOMKIT_FEED_NAME` and `ROOMKIT_MICROPHONE_NAME` to the exact
-   WASAPI friendly names. Run `python examples/speak.py --tone 3` with
-   the virtual microphone selected in a recorder. Check tone, silence
-   after close, reopening, sleep and resume, and a browser call.
-3. Check upgrade and removal. Complete the
+2. Build the standalone probe on the build host with
+   `cargo build --locked --release -p roomkit-devices --example mic_loopback`.
+   Copy `target\release\examples\mic_loopback.exe` to the test machine
+   and run it in the desktop session with no other writers using the feed.
+   It selects the RoomKit endpoints explicitly, writes 700 Hz and 1300 Hz
+   through `VirtualMicrophone`, and measures the capture endpoint through
+   WASAPI. Each pass checks initial silence, tone duration and silence
+   after closing the writer. The second pass reopens both streams.
+   Audio stays in memory. The probe refuses missing or ambiguous devices.
+3. After a passing probe, check sleep and resume. Set `ROOMKIT_FEED_NAME`
+   and `ROOMKIT_MICROPHONE_NAME` to the exact names printed by the probe
+   in a shell on the test machine. Run `python examples/speak.py --tone 3`
+   while monitoring **RoomKit Microphone** in the browser call.
+4. Check upgrade and removal. Complete the
    [Microsoft driver signing process](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-reqs)
    before distributing the driver. Keep explicit cable configurations working.

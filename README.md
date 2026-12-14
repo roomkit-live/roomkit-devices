@@ -217,9 +217,10 @@ RoomKit checks both endpoints and never falls back to the default speakers.
 
 The [native Windows microphone prototype](windows/microphone/README.md) for
 0.6.0 builds an unsigned WaveRT driver package for Windows 11 x64. The
-stream tests and WDK checks run in CI. On-device validation and signing
-are pending. Continue using a virtual cable for calls. The camera MSI
-only installs the camera.
+stream tests and WDK checks run in CI. The Windows `mic_loopback` example
+tests the native pair with two synthetic tones on a dedicated test machine.
+On-device validation and signing are pending. Continue using a virtual
+cable for calls. The camera MSI only installs the camera.
 
 ### Installing the driver
 
