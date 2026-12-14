@@ -36,7 +36,9 @@ Keep the local package private. It contains development provisioning data,
 a development-signed camera and an ad hoc audio driver. The installer itself
 is unsigned. For distribution, put both **Developer ID Application** and
 **Developer ID Installer** identities and their private keys in the keychain.
-Configure notarization interactively once and keep credentials out of the repo.
+Run `scripts/package-macos.sh sign` to test both signatures locally. The
+`-unnotarized.pkg` it produces is for inspection only. Configure notarization
+interactively once and keep credentials out of the repo.
 
 ```bash
 xcrun notarytool store-credentials roomkit-notary

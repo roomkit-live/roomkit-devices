@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 case ${1:-} in
-  check|local|release) mode=$1 ;;
-  *) echo "Usage: $0 check|local|release" >&2; exit 2 ;;
+  check|local|sign|release) mode=$1 ;;
+  *) echo "Usage: $0 check|local|sign|release" >&2; exit 2 ;;
 esac
 if [[ $mode != check ]]; then
   : "${ROOMKIT_TEAM_ID:?Set ROOMKIT_TEAM_ID to your Apple Developer team ID}"
@@ -22,7 +22,9 @@ driver='RoomKit Audio.driver'
 name="RoomKit-Devices-$version-macos-arm64"
 options=()
 sign=()
-if [[ $mode == release ]]; then
+signed=false
+if [[ $mode == release || $mode == sign ]]; then
+  signed=true
   profile=${ROOMKIT_NOTARY_PROFILE:-roomkit-notary}
   identities=$(security find-identity -v -p basic)
   for kind in Application Installer; do
@@ -34,7 +36,11 @@ if [[ $mode == release ]]; then
     fi
     if [[ $kind == Application ]]; then application=$identity; else installer=$identity; fi
   done
-  xcrun notarytool history --keychain-profile "$profile" >/dev/null
+  if [[ $mode == release ]]; then
+    xcrun notarytool history --keychain-profile "$profile" >/dev/null
+  else
+    name="$name-unnotarized"
+  fi
   options=(-allowProvisioningUpdates)
   sign=(--sign "$installer" --timestamp)
 else
@@ -51,7 +57,7 @@ else
     ${options[@]+"${options[@]}"} DEVELOPMENT_TEAM="$ROOMKIT_TEAM_ID" archive
   source_app="$archive/Products/Applications/$app"
 fi
-if [[ $mode == release ]]; then
+if "$signed"; then
   xcodebuild -quiet -exportArchive -archivePath "$archive" -exportPath "$work/export" \
     -exportOptionsPlist packaging/macos/ExportOptions.plist -allowProvisioningUpdates
   source_app="$work/export/$app"
@@ -66,7 +72,7 @@ audio="$work/audio/$micdir/$driver"
 mkdir -p "$audio/Contents/MacOS"
 cp crates/roomkit-audio-driver/Info.plist "$audio/Contents/"
 cp target/aarch64-apple-darwin/release/libroomkit_audio_driver.dylib "$audio/Contents/MacOS/RoomKit Audio"
-if [[ $mode == release ]]; then
+if "$signed"; then
   codesign --force --options runtime --timestamp --sign "$application" "$audio"
 else
   codesign --force --sign - "$audio"
@@ -78,7 +84,7 @@ if [[ $mode != check ]]; then
     if [[ $item == "$audio" && $mode == local ]]; then continue; fi
     info=$(codesign -dv --verbose=4 "$item" 2>&1)
     grep -Fxq "TeamIdentifier=$ROOMKIT_TEAM_ID" <<<"$info"
-    if [[ $mode == release ]]; then
+    if "$signed"; then
       grep -q '^Authority=Developer ID Application:' <<<"$info"
     fi
   done
@@ -109,12 +115,16 @@ if [[ $mode == check ]]; then
   echo "Verified both installer payloads. Discarding unsigned test package."
   exit 0
 fi
-if [[ $mode == release ]]; then
+if "$signed"; then
   pkgutil --check-signature "$pkg"
+fi
+if [[ $mode == release ]]; then
   xcrun notarytool submit "$pkg" --keychain-profile "$profile" --wait
   xcrun stapler staple "$pkg"
   xcrun stapler validate "$pkg"
   spctl --assess --type install --verbose "$pkg"
+elif [[ $mode == sign ]]; then
+  echo "Signed test package only. Not notarized. Do not distribute."
 else
   echo "Development package for this provisioned Mac only. Do not distribute."
 fi
