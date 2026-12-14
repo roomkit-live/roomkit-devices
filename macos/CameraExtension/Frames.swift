@@ -20,6 +20,37 @@ final class CameraFrames {
         ] as CFDictionary
     private let card: [UInt32]
 
+    // Hold at most one writer image. Never send the writer's timestamps,
+    // attachments or backing memory directly to camera clients.
+    private let lock = NSLock()
+    private var latest: (CVPixelBuffer, CMTime)?
+
+    func receive(_ buffer: CVPixelBuffer, at time: CMTime) {
+        guard CVPixelBufferGetWidth(buffer) == Self.width,
+            CVPixelBufferGetHeight(buffer) == Self.height,
+            CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
+            CVPixelBufferGetBytesPerRow(buffer) >= Self.width * 4
+        else { return }
+        lock.lock()
+        latest = (buffer, time)
+        lock.unlock()
+    }
+
+    func clear() {
+        lock.lock()
+        latest = nil
+        lock.unlock()
+    }
+
+    private func current(at time: CMTime) -> CVPixelBuffer? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let (_, stamp) = latest, time - stamp >= CMTime(value: 1, timescale: 1) {
+            latest = nil
+        }
+        return latest?.0
+    }
+
     struct Failure: Error {
         let operation: String
         let status: OSStatus
@@ -99,7 +130,7 @@ final class CameraFrames {
         let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, allocation, &buffer)
         if status == kCVReturnWouldExceedAllocationThreshold { return nil }
         guard status == kCVReturnSuccess, let buffer else { throw Failure("pixel buffer", status) }
-        try draw(buffer, index: index)
+        try draw(buffer, index: index, input: current(at: time))
 
         var timing = CMSampleTimingInfo(
             duration: Self.duration, presentationTimeStamp: time, decodeTimeStamp: .invalid)
@@ -111,7 +142,7 @@ final class CameraFrames {
         return sample
     }
 
-    private func draw(_ buffer: CVPixelBuffer, index: UInt64) throws {
+    private func draw(_ buffer: CVPixelBuffer, index: UInt64, input: CVPixelBuffer?) throws {
         let status = CVPixelBufferLockBaseAddress(buffer, [])
         guard status == kCVReturnSuccess else { throw Failure("lock", status) }
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
@@ -119,6 +150,17 @@ final class CameraFrames {
         let rowSize = Self.width * 4
         guard let base = CVPixelBufferGetBaseAddress(buffer), stride >= rowSize else {
             throw Failure("buffer layout", kCVReturnInvalidArgument)
+        }
+        if let input, CVPixelBufferLockBaseAddress(input, .readOnly) == kCVReturnSuccess {
+            defer { CVPixelBufferUnlockBaseAddress(input, .readOnly) }
+            if let source = CVPixelBufferGetBaseAddress(input) {
+                let inputStride = CVPixelBufferGetBytesPerRow(input)
+                for row in 0..<Self.height {
+                    base.advanced(by: row * stride).copyMemory(
+                        from: source.advanced(by: row * inputStride), byteCount: rowSize)
+                }
+                return
+            }
         }
         // Eight pixels per frame, wrapping at the right edge.
         let x = Int(index % UInt64(Self.width / 8)) * 8

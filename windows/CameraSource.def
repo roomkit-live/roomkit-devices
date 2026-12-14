@@ -1,0 +1,4 @@
+LIBRARY RoomKitCamera
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

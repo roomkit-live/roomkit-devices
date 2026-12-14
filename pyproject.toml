@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "roomkit-devices"
 version = "0.4.0"
-description = "Application, system and microphone audio capture, virtual microphone output and audio ducking for RoomKit on macOS, Linux and Windows."
+description = "Audio capture, virtual microphones, virtual cameras and audio ducking for RoomKit on macOS, Linux and Windows."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -17,14 +17,16 @@ classifiers = [
     "Operating System :: POSIX :: Linux",
     "Operating System :: Microsoft :: Windows",
     "Topic :: Multimedia :: Sound/Audio :: Capture/Recording",
+    "Topic :: Multimedia :: Video",
 ]
 
 [project.optional-dependencies]
 call = ["roomkit[local-audio]>=0.100"]
 # The audio focus's ducking provider (roomkit_devices.focus).
 focus = ["roomkit>=0.122"]
-# Send RoomKit frames to an existing virtual camera.
-video = ["roomkit>=0.122", "numpy>=1.26", "pyvirtualcam>=0.15"]
+# Send RoomKit frames to the native camera.
+video = ["roomkit>=0.122", "numpy>=1.26"]
+video-legacy = ["roomkit>=0.122", "numpy>=1.26", "pyvirtualcam>=0.15"]
 
 [project.urls]
 Repository = "https://github.com/roomkit-live/roomkit-devices"
@@ -42,6 +44,16 @@ manifest-path = "crates/roomkit-devices-py/Cargo.toml"
 python-source = "python"
 module-name = "roomkit_devices._native"
 features = ["pyo3/extension-module"]
+include = [
+    { path = "scripts/camera-*", format = "sdist" },
+    { path = "macos/CameraExtension/*", format = "sdist" },
+    { path = "macos/Host/*", format = "sdist" },
+    { path = "macos/Tests/*", format = "sdist" },
+    { path = "macos/RoomKitDevices.xcodeproj/project.pbxproj", format = "sdist" },
+    { path = "macos/RoomKitDevices.xcodeproj/xcshareddata/xcschemes/*.xcscheme", format = "sdist" },
+    { path = "windows/*", format = "sdist" },
+    { path = "examples/virtual_camera.py", format = "sdist" },
+]
 
 [tool.uv]
 # Rebuild the extension whenever the Rust changes.
@@ -50,6 +62,9 @@ cache-keys = [
     { file = "Cargo.toml" },
     { file = "crates/**/Cargo.toml" },
     { file = "crates/**/*.rs" },
+    { file = "crates/**/*.c" },
+    { file = "crates/**/*.cpp" },
+    { file = "crates/**/*.h" },
 ]
 
 [tool.ruff]

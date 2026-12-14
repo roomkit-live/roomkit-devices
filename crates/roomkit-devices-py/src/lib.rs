@@ -746,6 +746,53 @@ fn audio_capture_permission() -> &'static str {
     }
 }
 
+/// Native, bounded virtual camera writer shared with Rust callers.
+#[pyclass(frozen, module = "roomkit_devices._native", name = "CameraWriter")]
+struct CameraWriter(Mutex<Option<core::VirtualCamera>>);
+
+#[pymethods]
+impl CameraWriter {
+    #[new]
+    #[pyo3(signature=(width, height, codec, device=None))]
+    fn new(
+        py: Python<'_>,
+        width: usize,
+        height: usize,
+        codec: &str,
+        device: Option<&str>,
+    ) -> PyResult<Self> {
+        let format = match codec {
+            "raw_rgb24" => core::PixelFormat::Rgb24,
+            "raw_bgr24" => core::PixelFormat::Bgr24,
+            "raw_yuv420p" => core::PixelFormat::I420,
+            "raw_nv12" => core::PixelFormat::Nv12,
+            _ => return Err(PyValueError::new_err("expected a raw video format")),
+        };
+        let writer = py
+            .detach(|| core::VirtualCamera::open(width, height, format, device))
+            .map_err(to_py)?;
+        Ok(Self(Mutex::new(Some(writer))))
+    }
+
+    fn send(&self, py: Python<'_>, data: &[u8]) -> PyResult<bool> {
+        py.detach(|| {
+            self.0
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_mut()
+                .ok_or(core::Error::Closed)?
+                .send(data)
+        })
+        .map_err(to_py)
+    }
+
+    fn close(&self, py: Python<'_>) {
+        py.detach(|| {
+            self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+        });
+    }
+}
+
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
@@ -758,6 +805,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<AudioCapture>()?;
     m.add("AppAudioCapture", py.get_type::<AudioCapture>())?;
     m.add_class::<VirtualMicrophone>()?;
+    m.add_class::<CameraWriter>()?;
     m.add_class::<InputDevice>()?;
     m.add_class::<OutputDucker>()?;
     m.add_function(wrap_pyfunction!(list_audio_apps, m)?)?;

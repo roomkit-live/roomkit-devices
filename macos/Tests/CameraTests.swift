@@ -8,6 +8,7 @@ struct CameraTests {
     static func main() throws {
         try provider()
         try pattern()
+        try incoming()
         try verifyMotion()
         try backPressure()
         try lifecycle()
@@ -21,7 +22,13 @@ struct CameraTests {
         precondition(source.provider.devices == [device])
         precondition(device.localizedName == "RoomKit Camera")
         precondition(device.deviceID == CameraDevice.id)
-        precondition(device.streams == [output.stream])
+        let input = source.camera.input
+        precondition(
+            device.streams.count == 2 && device.streams.contains(output.stream)
+                && device.streams.contains(input.stream))
+        precondition(input.stream.direction == .sink && input.stream.streamID == CameraInput.id)
+        let sink = try input.streamProperties(forProperties: input.availableProperties)
+        precondition(sink.sinkBufferQueueSize == 3 && sink.sinkBuffersRequiredForStartup == 1)
         precondition(output.stream.streamID == CameraOutput.id)
         precondition(output.stream.direction == .source)
         precondition(output.formats.count == 1)
@@ -34,6 +41,29 @@ struct CameraTests {
             preconditionFailure("Unexpected format accepted")
         } catch is CameraFrames.Failure {}
         print("Provider and stream properties OK")
+    }
+
+    static func incoming() throws {
+        let frames = try CameraFrames()
+        let image = try frames.sample(at: .zero, index: 0)!
+        let source = CMSampleBufferGetImageBuffer(image)!
+        func firstPixel(_ time: CMTime) throws -> UInt32 {
+            let sample = try frames.sample(at: time, index: 1)!
+            precondition(CMSampleBufferGetPresentationTimeStamp(sample) == time)
+            let buffer = CMSampleBufferGetImageBuffer(sample)!
+            precondition(buffer !== source)
+            CVPixelBufferLockBaseAddress(buffer, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            return CVPixelBufferGetBaseAddress(buffer)!.load(as: UInt32.self)
+        }
+        frames.receive(source, at: .zero)
+        let live = try firstPixel(CameraFrames.duration)
+        let expired = try firstPixel(CMTime(value: 1, timescale: 1))
+        frames.receive(source, at: .zero)
+        frames.clear()
+        let cleared = try firstPixel(.zero)
+        precondition(live == 0xffff_ffff && expired == 0xffeb_ebeb && cleared == expired)
+        print("Injected image, retiming and fallback OK")
     }
 
     static func pattern() throws {

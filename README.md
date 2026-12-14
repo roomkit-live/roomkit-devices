@@ -1,6 +1,6 @@
 # roomkit-devices
 
-RoomKit Devices gives Rust and Python applications access to desktop audio on macOS,
+RoomKit Devices gives Rust and Python applications access to desktop audio and virtual cameras on macOS,
 Linux and Windows. Capture a call and the local microphone separately, record system
 audio, speak through a virtual microphone or lower other apps while an assistant talks.
 The Rust core processes audio outside Python's GIL.
@@ -11,8 +11,7 @@ The Rust core processes audio outside Python's GIL.
 | Local microphone | Core Audio | PulseAudio / PipeWire-Pulse | WASAPI |
 | Virtual microphone and passthrough | RoomKit AudioServerPlugIn | RoomKit source and feed | Installed virtual audio cable |
 | Lower other apps | Muted process tap (14.2+) | Stream volumes | Session volumes |
-| [RoomKit Camera](#roomkit-camera-on-macos) (native prototype) | Core Media I/O extension, built-in test pattern | Planned | Planned |
-| [Virtual camera output](#send-roomkit-video-to-a-virtual-camera) (Python preview) | OBS Virtual Camera | v4l2loopback | OBS Virtual Camera or Unity Capture |
+| [RoomKit Camera](#send-roomkit-video-to-a-virtual-camera) (in this checkout) | Core Media I/O extension | v4l2loopback | Media Foundation, Windows 11 x64 |
 
 ## Install
 
@@ -309,17 +308,19 @@ stays lowered after a crash. Without the permission, `lower` raises `PermissionE
 changing anything, and the session goes on at the others' own level (`focus.error` says why).
 Leave the focus out of a session that joins a call: lowering the others would lower the call.
 
-## RoomKit Camera on macOS
+## Send RoomKit video to a virtual camera
 
-The native camera prototype lives in this checkout. A signed **RoomKit Devices.app**
-activates a Core Media I/O extension on macOS 12.3 or later. Its first stream is a
-1280 × 720 test pattern with a moving white bar at 30 fps. The extension generates
-the frames itself, without OBS, Python, a webcam or a microphone. Release 0.4.0
-covers audio. The native camera does not yet accept external frames.
+The native video API is available in this checkout. The published 0.4.0 release
+covers audio. Set up the camera once on your platform, then run the example
+before selecting **RoomKit Camera** in your video app.
 
-### Validate the build locally
+### macOS 12.3 or later
 
-With Xcode installed, run the following commands from the repository root.
+Use Xcode and an Apple Developer team with the System Extension capability.
+The signed **RoomKit Devices.app** activates the Core Media I/O extension.
+Use extension 0.2 or later for external frames. Version 0.1 only shows a test card.
+
+To build and test without registering anything, run the following commands.
 
 ```bash
 scripts/camera-macos.sh build
@@ -327,84 +328,113 @@ scripts/camera-macos.sh test
 open target/camera/test-frame.png
 ```
 
-These steps check the embedded extension, device properties, timestamps, pixel
-buffers and stream lifecycle. They leave the system camera list unchanged.
+1. Run `scripts/camera-macos.sh project` and select the same team in **Signing
+   & Capabilities** for both `RoomKitDevices` and `RoomKitCamera`. Keep automatic
+   signing enabled. Alternatively, set `ROOMKIT_TEAM_ID` in the shell.
+2. Run `scripts/camera-macos.sh install`. It requests Xcode provisioning updates,
+   verifies both signatures and copies the host into `/Applications`. If Xcode
+   reports an unregistered Mac, `install --register-device` also registers the Mac
+   with your team. It counts toward the [annual device limit](https://developer.apple.com/help/account/devices/devices-overview/).
+   For an update, quit the existing host and replace it with the new app shown in Finder.
+3. Open RoomKit Devices, click **Install** or **Update**, and allow the camera
+   under **System Settings → General → Login Items & Extensions** when prompted.
+   Keep the window open until it shows **Enabled**. You can then quit the app.
+4. With no writer running, `scripts/camera-macos.sh verify` checks that the moving
+   test card reaches AVFoundation. The verifier requests camera permission and
+   opens only the RoomKit device by its stable ID. Use `status` for discovery alone.
 
-### Activate and check in Zoom
+The source publishes at 30 fps. It returns to the test pattern on disconnect or
+after one second without new input. To remove the extension, run
+`scripts/camera-macos.sh uninstall`, click **Remove** and wait for confirmation
+before moving the app to the Trash. This leaves the audio driver alone.
+See Apple's [camera extension guide](https://developer.apple.com/documentation/coremediaio/creating-a-camera-extension-with-core-media-i-o).
 
-1. Run `scripts/camera-macos.sh project` and select the same Apple Developer team
-   under **Signing & Capabilities** for both `RoomKitDevices` and `RoomKitCamera`.
-   Keep automatic signing enabled. The host needs the System Extension capability,
-   and both targets share the same App Group.
-2. Run `scripts/camera-macos.sh install`. This requests Xcode provisioning updates,
-   verifies the signed bundles and copies the host to `/Applications`. Alternatively,
-   with your account configured in Xcode, pass `ROOMKIT_TEAM_ID` to this command
-   to select the team without changing the project file. If Xcode reports that
-   your Mac is unregistered, use `scripts/camera-macos.sh install --register-device`
-   to register it with that team. A newly registered Mac counts toward the
-   team's [annual device limit](https://developer.apple.com/help/account/devices/devices-overview/).
-3. Click **Install** in RoomKit Devices. Approve the camera extension in System
-   Settings if requested. Keep the app open until activation finishes. If macOS
-   requires a restart, complete it before checking the device.
-4. Run `scripts/camera-macos.sh status` to check discovery. Run
-   `scripts/camera-macos.sh verify` to check for moving frames. The verifier may
-   request camera access. It opens only the RoomKit device by its stable ID and
-   discards frames after checking them.
-5. Reopen Zoom, select **RoomKit Camera** in the video settings and look for
-   the moving bar and RoomKit label. No example script needs to stay running.
+### Windows 11 x64
 
-For removal, run `scripts/camera-macos.sh uninstall`, click **Remove** and wait
-for confirmation before moving RoomKit Devices.app to the Trash. The microphone
-driver is independent. See Apple's [camera extension guide](https://developer.apple.com/documentation/coremediaio/creating-a-camera-extension-with-core-media-i-o)
-and [distribution requirements](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases/).
+With Visual Studio C++ Build Tools and a Windows 11 SDK installed, build and
+test the Media Foundation source from the checkout.
 
-## Send RoomKit video to a virtual camera
+```powershell
+.\windows\build.cmd
+# Then in an elevated 64-bit PowerShell
+.\scripts\camera-windows.ps1 install
+```
 
-This Python preview is available from this checkout. Release 0.4.0 covers audio.
-To see the moving color bars without a camera driver, run the example with Python
-and Tk on a desktop. In Zoom or Meet, share the **RoomKit Preview** window.
-Window sharing leaves the camera picker unchanged.
+Installation copies the DLL under Program Files and registers its COM class.
+Run the Python or Rust writer as your usual user. Windows publishes a
+[session camera](https://learn.microsoft.com/en-us/windows/win32/api/mfvirtualcamera/nf-mfvirtualcamera-mfcreatevirtualcamera)
+while the writer is open and may append a localized suffix to the name.
+The source receives NV12 frames over a local pipe. It shows black while waiting
+for frames. After closing readers and writers, use
+`./scripts/camera-windows.ps1 uninstall` as administrator to remove the component.
+
+### Linux
+
+Install the [v4l2loopback](https://github.com/v4l2loopback/v4l2loopback) module
+for the running kernel, then run `scripts/camera-linux.sh install`. It uses
+`sudo modprobe` to create **RoomKit Camera** until reboot. A writer needs
+read/write access to its video node. With exclusive capabilities, open the
+writer before the browser enumerates cameras. To unload the dedicated module,
+close all users of the device and run `scripts/camera-linux.sh uninstall`.
+
+If the module is already in use, pass a dedicated loopback path such as
+`device="/dev/video42"`. The default selects the node named **RoomKit Camera**.
+The writer checks sysfs and the V4L2 driver before configuring NV12 output.
+
+### Run a producer
 
 ```bash
+uv run --extra video python examples/virtual_camera.py --seconds 120
+# Window-only preview using Tk
 uv run --extra video python examples/virtual_camera.py --preview --seconds 120
 ```
 
-To select the Python output as a webcam, install a virtual device supported by
-[pyvirtualcam](https://github.com/letmaik/pyvirtualcam#installation). The Python
-adapter is separate from the native prototype. On macOS, install OBS Studio 30 or later,
-start its virtual camera once, approve the extension in System Settings, then stop
-the virtual camera and quit OBS. Use OBS Virtual Camera or Unity Capture on Windows,
-or a dedicated v4l2loopback device on Linux. Close other writers before running the demo.
-
-```bash
-uv run --extra video python examples/virtual_camera.py --seconds 30
-# For a specific Linux loopback device
-uv run --extra video python examples/virtual_camera.py --device /dev/video42
-```
-
-The example prints the device name to select in a call and sends moving color bars.
-It opens no webcam. To send the output of a RoomKit avatar or video pipeline, pass
-each decoded `roomkit.video.VideoFrame` to `write`.
+The example sends animated color bars without accessing a physical webcam.
+On macOS the footer of the built-in test card disappears while the example runs.
+A video app may mirror its own preview.
 
 ```python
 from collections.abc import Iterable
-
 from roomkit.video import VideoFrame
-from roomkit_devices.video import VirtualCamera
+from roomkit_devices import VirtualCamera
 
 
 def send_frames(frames: Iterable[VideoFrame]) -> None:
-    with VirtualCamera(width=1280, height=720, fps=30, codec="raw_rgb24") as camera:
+    with VirtualCamera(width=1280, height=720, fps=30) as camera:
         for frame in frames:
-            camera.write(frame)
+            camera.send(frame)
             camera.sleep_until_next_frame()
 ```
 
-Use a single producer thread. For live input that already arrives at the desired rate,
-omit the sleep. The camera accepts tightly packed `raw_rgb24`, `raw_bgr24`, `raw_yuv420p`
-(I420) or `raw_nv12` frames. Keep the dimensions even and fixed. Resize or decode in
-RoomKit before writing. The adapter leaves capture, mixing and synchronization to the
-caller. The Rust library and the base Python installation keep their audio-only APIs.
+For a single live RoomKit video source, keep the camera context open for the
+duration of the session and register `backend.on_video_received(camera.on_video_received)`.
+If the transport already has a receiver and supports taps, use
+`backend.add_video_tap(camera.on_video_received)` instead. Filter multi-session
+streams by session ID before passing frames to the camera. Live input supplies
+its own timing. The `fps` parameter controls the synthetic producer's sleep.
+
+The writer accepts tightly packed `raw_rgb24`, `raw_bgr24`, `raw_yuv420p` (I420)
+or `raw_nv12` frames. YUV uses limited-range BT.601. Keep input dimensions even
+and fixed. Decode compressed video upstream. Rust scales to fit 1280 × 720
+with black margins. The writer permits one producer at a time. The Python
+`frames_dropped` counter includes writes skipped on backpressure or when the
+Windows frame server has no connected reader. `write` remains an alias for `send`.
+
+```rust
+use roomkit_devices::{PixelFormat, Result, VirtualCamera};
+
+fn publish(frames: impl Iterator<Item = Vec<u8>>) -> Result<()> {
+    let mut camera = VirtualCamera::open(1280, 720, PixelFormat::Rgb24, None)?;
+    for rgb in frames {
+        let _accepted = camera.send(&rgb)?;
+    }
+    Ok(())
+}
+```
+
+The native path needs neither OBS nor pyvirtualcam. For existing third-party
+devices, install the optional `video-legacy` extra and pass an explicit
+pyvirtualcam backend such as `backend="obs"`.
 
 ## Development
 
@@ -420,12 +450,15 @@ uv run python examples/speak.py --tone 3     # play into RoomKit Microphone
 uv run python examples/speak.py --passthrough --seconds 60   # + relay your microphone
 ```
 
-`uv sync` rebuilds the extension whenever a `.rs` file changes (`[tool.uv] cache-keys`).
+`uv sync` rebuilds the extension when Rust, C or C++ source files change (`[tool.uv] cache-keys`).
 Set `ROOMKIT_DEVICES_LIVE=1` for tests that play a tone via `afplay`, `paplay` or
 `winsound`. Virtual microphone tests run when the cable or driver is installed.
 Use `ROOMKIT_DEVICES_ISOLATED=1` only with a dedicated Linux test server. It enables
 extra assertions about silence and changes test stream volumes.
-The video tests use an in-memory device. To check color and frame changes through
+Video tests use in-memory devices by default. After building the verifier on macOS
+or Windows and installing the camera, set `ROOMKIT_CAMERA_LIVE=1` and run
+`uv run --extra video pytest tests/test_camera_native.py -q` to check delivery
+of red and blue frames through the OS. To check color and frame changes through
 an idle Linux loopback camera, run
 `ROOMKIT_DEVICES_TEST_CAMERA=/dev/video42 uv run pytest tests/test_video_live.py -q`
 with that device's path. The test writes synthetic frames and reads them back.
@@ -434,6 +467,7 @@ with that device's path. The test writes synthetic frames and reads them back.
 
 ```
 crates/roomkit-devices/      the Rust library (usable from Rust directly: luge-desktop)
+  src/camera.rs              public camera API, pixel conversion and resizing
   src/capture.rs             public capture API, target selection
   src/microphone.rs          public virtual microphone API
   src/convert.rs             mixing, resampling (rubato), framing, timestamps
@@ -448,17 +482,15 @@ crates/roomkit-devices-py/   PyO3 binding → roomkit_devices._native
 python/roomkit_devices/      Python package, asyncio helper and stubs
   call.py                    the RoomKit call audio backend
   focus.py                   the RoomKit ducking provider
-  video.py                   optional Python output for RoomKit video frames
+  video.py                   RoomKit VideoFrame and video backend adapter
 macos/                       Swift camera extension, activation app and native tests
+windows/                     Media Foundation source and native verifier
 scripts/camera-macos.sh      build, activate and check the native camera
+scripts/camera-windows.ps1   register or remove the Windows camera component
+scripts/camera-linux.sh      load and unload a dedicated loopback
 scripts/driver.sh            build, install, uninstall the macOS driver
 scripts/microphone-linux.sh  install and remove the Linux virtual microphone
 ```
-
-## Next
-
-1. Feed RoomKit Camera through a Core Media I/O sink stream from Rust and Python.
-2. Native Rust camera output for Linux and Windows.
 
 ## Known gaps
 

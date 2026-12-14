@@ -12,6 +12,7 @@ final class CameraProvider: NSObject, CMIOExtensionProviderSource {
         camera = CameraDevice(frames: frames)
         super.init()
         try camera.device.addStream(camera.output.stream)
+        try camera.device.addStream(camera.input.stream)
         try provider.addDevice(camera.device)
     }
 
@@ -34,9 +35,11 @@ final class CameraDevice: NSObject, CMIOExtensionDeviceSource {
     // Keep both IDs stable across process launches and extension updates.
     static let id = UUID(uuidString: "B0BF6D04-E3B9-4471-A2EA-A0D28BCEFA19")!
     let output: CameraOutput
+    let input: CameraInput
 
     init(frames: CameraFrames) {
         output = CameraOutput(frames: frames)
+        input = CameraInput(frames: frames, formats: output.formats)
         super.init()
     }
 
@@ -95,6 +98,10 @@ final class CameraOutput: NSObject, CMIOExtensionStreamSource {
     }
 
     func setStreamProperties(_ properties: CMIOExtensionStreamProperties) throws {
+        try Self.validate(properties)
+    }
+
+    static func validate(_ properties: CMIOExtensionStreamProperties) throws {
         if let index = properties.activeFormatIndex, index != 0 {
             throw CameraFrames.Failure("format index", OSStatus(kCMIOHardwareIllegalOperationError))
         }
@@ -106,6 +113,99 @@ final class CameraOutput: NSObject, CMIOExtensionStreamSource {
     func authorizedToStartStream(for client: CMIOExtensionClient) -> Bool { true }
     func startStream() throws { pump.start() }
     func stopStream() throws { pump.stop() }
+}
+
+/// Pull from one writer even when there are no viewers. Only one request may
+/// be outstanding. The main queue serializes callbacks with start and stop.
+final class CameraInput: NSObject, CMIOExtensionStreamSource {
+    static let id = UUID(uuidString: "331061BA-C70C-4DBF-A9B5-E7D31E608007")!
+    private(set) lazy var stream = CMIOExtensionStream(
+        localizedName: "RoomKit Camera Feed", streamID: Self.id, direction: .sink,
+        clockType: .hostTime, source: self)
+    let formats: [CMIOExtensionStreamFormat]
+    private let frames: CameraFrames
+    private var writer: CMIOExtensionClient?
+    private var timer: DispatchSourceTimer?
+    private var pending = false
+    private var generation: UInt64 = 0
+
+    init(frames: CameraFrames, formats: [CMIOExtensionStreamFormat]) {
+        self.frames = frames
+        self.formats = formats
+        super.init()
+    }
+
+    var availableProperties: Set<CMIOExtensionProperty> {
+        [
+            .streamActiveFormatIndex, .streamFrameDuration, .streamSinkBufferQueueSize,
+            .streamSinkBuffersRequiredForStartup,
+        ]
+    }
+
+    func streamProperties(forProperties keys: Set<CMIOExtensionProperty>) throws
+        -> CMIOExtensionStreamProperties
+    {
+        let values = CMIOExtensionStreamProperties(dictionary: [:])
+        if keys.contains(.streamActiveFormatIndex) { values.activeFormatIndex = 0 }
+        if keys.contains(.streamFrameDuration) { values.frameDuration = CameraFrames.duration }
+        if keys.contains(.streamSinkBufferQueueSize) { values.sinkBufferQueueSize = 3 }
+        if keys.contains(.streamSinkBuffersRequiredForStartup) {
+            values.sinkBuffersRequiredForStartup = 1
+        }
+        return values
+    }
+
+    func setStreamProperties(_ properties: CMIOExtensionStreamProperties) throws {
+        try CameraOutput.validate(properties)
+    }
+
+    func authorizedToStartStream(for client: CMIOExtensionClient) -> Bool {
+        guard timer == nil else { return false }
+        writer = client
+        return true
+    }
+
+    func startStream() throws {
+        guard writer != nil, timer == nil else {
+            throw CameraFrames.Failure("camera writer", OSStatus(kCMIOHardwareIllegalOperationError))
+        }
+        let source = DispatchSource.makeTimerSource(queue: .main)
+        source.setEventHandler { [weak self] in self?.pull() }
+        source.schedule(deadline: .now(), repeating: 1.0 / 60, leeway: .milliseconds(1))
+        timer = source
+        source.activate()
+    }
+
+    func stopStream() throws {
+        generation &+= 1
+        timer?.cancel()
+        timer = nil
+        writer = nil
+        pending = false
+        frames.clear()
+    }
+
+    private func pull() {
+        guard let writer, !pending, timer != nil else { return }
+        pending = true
+        let epoch = generation
+        stream.consumeSampleBuffer(from: writer) { [weak self] sample, sequence, _, more, error in
+            DispatchQueue.main.async {
+                guard let self, self.generation == epoch else { return }
+                self.pending = false
+                guard error == nil, let sample else { return }
+                let now = CMClockGetTime(CMClockGetHostTimeClock())
+                if let buffer = CMSampleBufferGetImageBuffer(sample) {
+                    self.frames.receive(buffer, at: now)
+                }
+                let time = CMTimeConvertScale(now, timescale: 1_000_000_000, method: .default)
+                self.stream.notifyScheduledOutputChanged(
+                    CMIOExtensionScheduledOutput(
+                        sequenceNumber: sequence, hostTimeInNanoseconds: UInt64(time.value)))
+                if more { self.pull() }
+            }
+        }
+    }
 }
 
 /// One timer for all readers. Control and delivery share a serial queue so

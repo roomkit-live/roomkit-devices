@@ -1,31 +1,32 @@
-"""Send raw RoomKit video frames to an installed virtual camera (the video extra)."""
+"""Stream RoomKit frames to a native camera without importing optional packages."""
 
 from __future__ import annotations
 
 import math
+import time
 from types import TracebackType
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
-import numpy as np
-import pyvirtualcam as vc  # type: ignore[import-untyped]
-from roomkit.video import VideoFrame
+from roomkit_devices._native import CameraWriter, DevicesError
 
-from roomkit_devices._native import DevicesError
+if TYPE_CHECKING:
+    import pyvirtualcam as vc  # type: ignore[import-untyped]
+    from roomkit.video import VideoFrame, VideoSession
 
 _FORMATS = {
-    "raw_rgb24": vc.PixelFormat.RGB,
-    "raw_bgr24": vc.PixelFormat.BGR,
-    "raw_yuv420p": vc.PixelFormat.I420,
-    "raw_nv12": vc.PixelFormat.NV12,
+    "raw_rgb24": "RGB",
+    "raw_bgr24": "BGR",
+    "raw_yuv420p": "I420",
+    "raw_nv12": "NV12",
 }
 
 
 class VirtualCamera:
-    """Write one fixed format of RoomKit VideoFrame to a virtual camera.
+    """Publish one stream of tightly packed RoomKit frames.
 
-    Use on one thread. Each write sends immediately, without queuing or
-    interpreting timestamps. Live producers supply their own timing. For
-    generated video, call sleep_until_next_frame() after each write.
+    The native writer fits the input inside a 1280 × 720 image. Use one
+    producer at a time. Live transports supply their own timing. For generated
+    frames, call sleep_until_next_frame() after each send().
     """
 
     def __init__(
@@ -50,46 +51,60 @@ class VirtualCamera:
         self._codec = codec
         self._device = device
         self._backend = backend
-        self._camera: vc.Camera | None = None
+        self._native = backend in (None, "native")
+        self._writer: CameraWriter | None = None
+        self._legacy: vc.Camera | None = None
         self._rgb = codec in {"raw_rgb24", "raw_bgr24"}
         self._size = width * height * 3
         if not self._rgb:
             self._size //= 2
+        self._deadline: float | None = None
+        self.frames_dropped = 0
 
     @property
     def running(self) -> bool:
-        return self._camera is not None
+        return self._writer is not None or self._legacy is not None
 
     @property
     def device(self) -> str | None:
         """The device to choose in the call, or None while closed."""
-        return None if self._camera is None else str(self._camera.device)
+        if self._writer is not None:
+            return self._device or "RoomKit Camera"
+        return None if self._legacy is None else str(self._legacy.device)
 
     def start(self) -> None:
         if self.running:
             raise DevicesError("virtual camera is already running")
+        self._deadline = None
+        self.frames_dropped = 0
+        if self._native:
+            self._writer = CameraWriter(self._width, self._height, self._codec, self._device)
+            return
         try:
-            self._camera = vc.Camera(
+            import pyvirtualcam as vc
+
+            self._legacy = vc.Camera(
                 width=self._width,
                 height=self._height,
                 fps=self._fps,
-                fmt=_FORMATS[self._codec],
+                fmt=getattr(vc.PixelFormat, _FORMATS[self._codec]),
                 device=self._device,
                 backend=self._backend,
             )
+        except ImportError as exc:
+            raise DevicesError(
+                "explicit third-party backends require the video-legacy extra"
+            ) from exc
         except KeyError as exc:
             raise ValueError(f"unknown camera backend {self._backend!r}") from exc
         except RuntimeError as exc:
             raise DevicesError(f"could not open the virtual camera: {exc}") from exc
 
-    def _active(self) -> vc.Camera:
-        if self._camera is None:
+    def send(self, frame: VideoFrame) -> None:
+        """Send immediately. A full queue drops the frame and increments frames_dropped."""
+        writer, legacy = self._writer, self._legacy
+        if writer is None and legacy is None:
             raise DevicesError("virtual camera is not running")
-        return self._camera
-
-    def write(self, frame: VideoFrame) -> None:
-        """Send tightly packed pixels in the configured channel or plane order."""
-        camera = self._active()
         if (frame.codec, frame.width, frame.height) != (self._codec, self._width, self._height):
             raise ValueError(
                 f"expected {self._codec} {self._width}x{self._height}, "
@@ -97,23 +112,47 @@ class VirtualCamera:
             )
         if len(frame.data) != self._size:
             raise ValueError(f"expected {self._size} bytes, got {len(frame.data)}")
-        pixels = np.frombuffer(frame.data, dtype=np.uint8)
-        try:
-            camera.send(pixels.reshape(self._height, self._width, 3) if self._rgb else pixels)
-        except RuntimeError as exc:
-            raise DevicesError(f"virtual camera write failed: {exc}") from exc
+        start = time.monotonic()
+        if writer is not None:
+            if not writer.send(frame.data):
+                self.frames_dropped += 1
+        elif legacy is not None:
+            import numpy as np
+
+            pixels = np.frombuffer(frame.data, dtype=np.uint8)
+            try:
+                legacy.send(pixels.reshape(self._height, self._width, 3) if self._rgb else pixels)
+            except RuntimeError as exc:
+                raise DevicesError(f"virtual camera write failed: {exc}") from exc
+        period = 1 / self._fps
+        if self._deadline is None or start > self._deadline + period:
+            self._deadline = start
+        self._deadline += period
+
+    write = send
+
+    def on_video_received(self, session: VideoSession, frame: VideoFrame) -> None:
+        """Callback for a single-source RoomKit video backend delivering raw frames."""
+        if self.running:
+            self.send(frame)
 
     def sleep_until_next_frame(self) -> None:
-        """Block the producer until its next frame is due."""
-        camera = self._active()
-        if not camera.frames_sent:
+        """Block a synthetic producer until its next frame is due."""
+        if not self.running:
+            raise DevicesError("virtual camera is not running")
+        if self._deadline is None:
             raise DevicesError("write a frame before waiting for the next one")
-        camera.sleep_until_next_frame()
+        delay = self._deadline - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
 
     def close(self) -> None:
-        camera, self._camera = self._camera, None
-        if camera is not None:
-            camera.close()
+        if self._writer is not None:
+            self._writer.close()
+            self._writer = None
+        if self._legacy is not None:
+            self._legacy.close()
+            self._legacy = None
 
     def __enter__(self) -> Self:
         self.start()

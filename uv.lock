@@ -813,6 +813,10 @@ focus = [
 ]
 video = [
     { name = "numpy" },
+    { name = "roomkit" },
+]
+video-legacy = [
+    { name = "numpy" },
     { name = "pyvirtualcam" },
     { name = "roomkit" },
 ]
@@ -830,12 +834,14 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "numpy", marker = "extra == 'video'", specifier = ">=1.26" },
-    { name = "pyvirtualcam", marker = "extra == 'video'", specifier = ">=0.15" },
+    { name = "numpy", marker = "extra == 'video-legacy'", specifier = ">=1.26" },
+    { name = "pyvirtualcam", marker = "extra == 'video-legacy'", specifier = ">=0.15" },
     { name = "roomkit", marker = "extra == 'focus'", specifier = ">=0.122" },
     { name = "roomkit", marker = "extra == 'video'", specifier = ">=0.122" },
+    { name = "roomkit", marker = "extra == 'video-legacy'", specifier = ">=0.122" },
     { name = "roomkit", extras = ["local-audio"], marker = "extra == 'call'", specifier = ">=0.100" },
 ]
-provides-extras = ["call", "focus", "video"]
+provides-extras = ["call", "focus", "video", "video-legacy"]
 
 [package.metadata.requires-dev]
 dev = [

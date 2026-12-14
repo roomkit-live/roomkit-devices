@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-- The native macOS RoomKit Camera prototype includes a Core Media I/O extension, a host app for activation and removal, and a 720p test pattern. The new `scripts/camera-macos.sh` checks the build locally and can verify the signed, installed camera.
-- The optional Python `video` extra sends raw RoomKit video frames to an existing virtual camera through pyvirtualcam. The example sends color bars without opening a webcam.
+- Rust and Python now publish RoomKit video frames through a shared native virtual camera API. The output is 1280 × 720 with aspect-preserving scaling for RGB24, BGR24, I420 and NV12 inputs.
+- RoomKit Camera on macOS uses a Core Media I/O extension and activation app. Version 0.2 adds an input stream and restores the moving test pattern when the producer leaves.
+- Windows 11 x64 uses a Media Foundation source and a session camera. Linux uses a dedicated v4l2loopback device.
+- The Python `video` extra uses the native driver by default. For explicit pyvirtualcam backends, install `video-legacy`.
 
 ## 0.4.0
 

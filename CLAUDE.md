@@ -2,8 +2,8 @@
 
 Rust core + PyO3 binding giving a desktop AI assistant its devices: hear an application,
 speak through a virtual microphone and lower other applications. Core Audio, PulseAudio
-(including PipeWire-Pulse) and WASAPI share the same API. The optional Python video
-adapter sends RoomKit frames to an existing virtual camera.
+(including PipeWire-Pulse) and WASAPI share the same API. VirtualCamera publishes raw RoomKit frames
+through Core Media I/O, Media Foundation or V4L2.
 
 ## Commands
 
@@ -25,8 +25,10 @@ cargo run --example mic_loopback                # RoomKit Microphone end to end 
 ## Layout
 
 - `macos/` — the native RoomKit Camera extension, host app and tests. The extension
-  publishes its own test card. Keep the device and stream UUIDs stable across builds.
-  The Python virtual camera adapter uses a separate output path.
+  reads a BGRA sink and publishes the test card when idle. Keep all UUIDs stable.
+- `windows/` — Media Foundation COM source. Run `windows/build.cmd` for an in-process test.
+- `src/camera.rs` in the Rust core scales to BGRA and calls the OS writer. Linux and Windows
+  use `camera_nv12.h` for NV12 conversion. Use one writer per camera.
 - `crates/roomkit-devices` — the library, usable from Rust (luge-desktop) without Python.
   `capture.rs` / `microphone.rs` public APIs · `convert.rs` mix → resample (rubato `Fft`,
   fixed output) → frames, timestamps, `flush` · `queue.rs` bounded queue, drops the oldest ·
@@ -44,9 +46,9 @@ cargo run --example mic_loopback                # RoomKit Microphone end to end 
 - `python/roomkit_devices` — re-exports, `aio.frames()`, `_native.pyi` (keep it in step with
   the binding), `call.py` — `CallAudioBackend`, the RoomKit backend. It imports roomkit, so
   `__init__` never imports it; tests run it against fake devices (`tests/test_call.py`).
-- `python/roomkit_devices/video.py` — optional `VirtualCamera` output through pyvirtualcam.
-  Keep video imports out of `__init__`. Tests use an in-memory device unless an explicit
-  Linux loopback device is supplied via `ROOMKIT_DEVICES_TEST_CAMERA`.
+- `python/roomkit_devices/video.py` — native `VirtualCamera` output and an explicit legacy backend.
+  Keep optional imports lazy. `ROOMKIT_CAMERA_LIVE=1` enables macOS and Windows readback tests.
+  `ROOMKIT_DEVICES_TEST_CAMERA` selects a dedicated Linux loopback node.
 
 ## Rules
 

@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
+from contextlib import closing
 
 import numpy as np
-import pyvirtualcam as vc  # type: ignore[import-untyped]
-from numpy.typing import NDArray
 from roomkit.video import VideoFrame
 
-from roomkit_devices import DevicesError
-from roomkit_devices.video import VirtualCamera
+from roomkit_devices import DevicesError, VirtualCamera
 
 
 class _PreviewClosedError(Exception):
@@ -19,28 +18,21 @@ class _PreviewClosedError(Exception):
 
 
 class _Preview:
-    """A local pyvirtualcam backend for the RGB pattern in this example."""
+    """A standalone preview of the RGB test pattern."""
 
-    def __init__(self, *, width: int, height: int, fourcc: int, **_: object) -> None:
+    def __init__(self, *, width: int, height: int) -> None:
         import tkinter as tk
 
-        self._fourcc = fourcc
         self._header = f"P6\n{width} {height}\n255\n".encode("ascii")
         self._window = tk.Tk()
-        self._window.title(self.device())
+        self._window.title("RoomKit Preview")
         self._window.protocol("WM_DELETE_WINDOW", self.close)
         self._closed = False
         self._image = tk.PhotoImage(master=self._window, width=width, height=height)
         tk.Label(self._window, image=self._image, borderwidth=0).pack()
 
-    def device(self) -> str:
-        return "RoomKit Preview"
-
-    def native_fourcc(self) -> int:
-        return self._fourcc
-
-    def send(self, pixels: NDArray[np.uint8]) -> None:
-        self._image.configure(data=self._header + pixels.tobytes(), format="PPM")
+    def send(self, frame: VideoFrame) -> None:
+        self._image.configure(data=self._header + frame.data, format="PPM")
         self._window.update()
         if self._closed:
             raise _PreviewClosedError
@@ -79,17 +71,10 @@ def main() -> None:
     )
     row = colors.repeat(width // len(colors), axis=0)
     pixels = np.empty((height, width, 3), dtype=np.uint8)
-    if args.preview:
-        vc.register_backend("preview", _Preview)
-    with VirtualCamera(
-        width=width,
-        height=height,
-        fps=fps,
-        device=args.device,
-        backend="preview" if args.preview else None,
-    ) as camera:
+    camera = VirtualCamera(width=width, height=height, fps=fps, device=args.device)
+    with closing(_Preview(width=width, height=height)) if args.preview else camera as sink:
         if args.preview:
-            print(f"Share the {camera.device} window in your call.", flush=True)
+            print("Share the RoomKit Preview window in your call.", flush=True)
         else:
             print(f"Select {camera.device} in the call.", flush=True)
         for i in range(args.seconds * fps):
@@ -99,8 +84,11 @@ def main() -> None:
             frame = VideoFrame(
                 data=pixels.tobytes(), width=width, height=height, codec="raw_rgb24", sequence=i
             )
-            camera.write(frame)
-            camera.sleep_until_next_frame()
+            sink.send(frame)
+            if args.preview:
+                time.sleep(1 / fps)
+            else:
+                camera.sleep_until_next_frame()
 
 
 if __name__ == "__main__":

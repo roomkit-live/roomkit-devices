@@ -23,6 +23,9 @@ jobs:
         run: |
           scripts/camera-macos.sh build
           scripts/camera-macos.sh test
+      - name: Build and test the Windows camera without COM registration
+        if: runner.os == 'Windows'
+        run: .\windows\build.cmd
       - name: Install Linux audio dependencies
         if: runner.os == 'Linux'
         run: |

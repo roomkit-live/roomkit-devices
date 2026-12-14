@@ -2,8 +2,9 @@
 name = "roomkit-devices"
 version = "0.4.0"
 edition = "2024"
-description = "Application, system and microphone audio capture, virtual microphone output and audio ducking for RoomKit on macOS, Linux and Windows."
+description = "Audio capture, virtual microphones, virtual cameras and audio ducking for RoomKit on macOS, Linux and Windows."
 license = "MIT"
+repository = "https://github.com/roomkit-live/roomkit-devices"
 publish = false
 
 [dependencies]
@@ -33,3 +34,6 @@ windows = { version = "0.62.2", features = [
     "Win32_System_Performance",
     "Win32_System_SystemInformation",
 ] }
+
+[build-dependencies]
+cc = "1"

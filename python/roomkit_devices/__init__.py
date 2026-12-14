@@ -1,4 +1,4 @@
-"""RoomKit audio devices for macOS, Linux and Windows.
+"""RoomKit audio devices and virtual cameras for macOS, Linux and Windows.
 
 Capture application, system and microphone audio, speak through a virtual microphone
 and lower other applications while an assistant talks. The Rust core processes audio
@@ -25,6 +25,7 @@ from roomkit_devices._native import (
     virtual_microphone_name,
 )
 from roomkit_devices.aio import frames
+from roomkit_devices.video import VirtualCamera
 
 __all__ = [
     "AppAudioCapture",
@@ -36,6 +37,7 @@ __all__ = [
     "NotInstalledError",
     "OutputDucker",
     "UnsupportedError",
+    "VirtualCamera",
     "VirtualMicrophone",
     "__version__",
     "audio_capture_permission",
