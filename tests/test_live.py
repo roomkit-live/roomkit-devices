@@ -222,14 +222,19 @@ def test_linux_virtual_microphone_carries_the_voice(tmp_path: Path) -> None:
     reason="changes stream volumes on an isolated PulseAudio server",
 )
 def test_linux_ducking_respects_exclusions_and_manual_volume(tmp_path: Path) -> None:
-    def volume(pid: int) -> tuple[str, int]:
+    def volume(pid: int, *, starting: bool = False) -> tuple[str, int]:
         deadline = time.monotonic() + 2
         while time.monotonic() < deadline:
             data = subprocess.check_output(["pactl", "--format=json", "list", "sink-inputs"])
             for stream in json.loads(data):
                 if stream["properties"].get("application.process.id") == str(pid):
                     channel = next(iter(stream["volume"].values()))
-                    return str(stream["index"]), int(channel["value"])
+                    value = int(channel["value"])
+                    # PipeWire can publish a new stream before its initial
+                    # volume is set. Only wait for this on the baseline read.
+                    if starting and (stream["corked"] or value == 0):
+                        continue
+                    return str(stream["index"]), value
             time.sleep(0.02)
         pytest.fail(f"no playback stream for {pid}")
 
@@ -239,8 +244,8 @@ def test_linux_ducking_respects_exclusions_and_manual_volume(tmp_path: Path) -> 
     excluded = subprocess.Popen([*_PLAYER, str(tone)])
     ducker = rd.OutputDucker(exclude_pids=[excluded.pid], fade_ms=50)
     try:
-        index, original = volume(player.pid)
-        _, untouched = volume(excluded.pid)
+        index, original = volume(player.pid, starting=True)
+        _, untouched = volume(excluded.pid, starting=True)
         ducker.duck()
         time.sleep(0.3)
         assert 0 < volume(player.pid)[1] < original
