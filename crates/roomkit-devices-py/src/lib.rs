@@ -481,7 +481,7 @@ impl VirtualMicrophone {
     }
 
     /// Starts playing into the microphone, and relaying the passthrough. Raises
-    /// ``NotInstalledError`` without the driver.
+    /// ``NotInstalledError`` without the driver or virtual cable.
     fn start(&self, py: Python<'_>) -> PyResult<()> {
         if self.inner().as_ref().is_some_and(|m| m.is_open()) {
             return Err(DevicesError::new_err("the microphone is already running"));
@@ -656,7 +656,7 @@ impl OutputDucker {
         self.inner.is_ducked()
     }
 
-    /// The output their sound plays on while lowered (the default output, followed).
+    /// The current default output. Linux and Windows keep each application on its own output.
     #[getter]
     fn output_device(&self) -> Option<String> {
         self.inner.output_device()
@@ -703,7 +703,7 @@ fn list_input_devices(py: Python<'_>) -> PyResult<Vec<InputDevice>> {
     Ok(devices.into_iter().map(InputDevice).collect())
 }
 
-/// Whether this computer has RoomKit Microphone (its driver installed and loaded).
+/// Whether the virtual microphone and its feed are available.
 #[pyfunction]
 fn virtual_microphone_installed(py: Python<'_>) -> bool {
     py.detach(core::virtual_microphone_installed)
@@ -717,7 +717,7 @@ fn list_audio_apps(py: Python<'_>) -> PyResult<Vec<AudioApp>> {
 }
 
 /// RoomKit Microphone's name as the system shows it (in a call's device list, in
-/// sounddevice's), read from the device itself; ``None`` without the driver. Match devices by
+/// sounddevice's), read from the device itself; ``None`` without the driver or virtual cable. Match devices by
 /// it, never by a copy of the name.
 #[pyfunction]
 fn virtual_microphone_name(py: Python<'_>) -> PyResult<Option<String>> {
@@ -725,7 +725,7 @@ fn virtual_microphone_name(py: Python<'_>) -> PyResult<Option<String>> {
 }
 
 /// The processes recording from RoomKit Microphone right now: the calls it speaks into (a
-/// browser's audio helper for a web call). Raises ``NotInstalledError`` without the driver.
+/// browser's audio helper for a web call). Raises ``NotInstalledError`` without the driver or virtual cable.
 #[pyfunction]
 fn list_virtual_microphone_apps(py: Python<'_>) -> PyResult<Vec<AudioApp>> {
     let apps = py

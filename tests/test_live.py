@@ -1,4 +1,4 @@
-"""Real audio through a real tap: needs the System Audio Recording permission and speakers.
+"""Exercise the active audio server. These tests play a quiet tone.
 
 ROOMKIT_DEVICES_LIVE=1 uv run pytest tests/test_live.py -q
 """
@@ -6,10 +6,12 @@ ROOMKIT_DEVICES_LIVE=1 uv run pytest tests/test_live.py -q
 from __future__ import annotations
 
 import array
+import json
 import math
 import os
 import shutil
 import subprocess
+import sys
 import time
 import wave
 from pathlib import Path
@@ -18,8 +20,20 @@ import pytest
 
 import roomkit_devices as rd
 
+_PLAYER = {
+    "darwin": ["afplay"],
+    "linux": ["paplay", "--latency-msec=30"],
+    "win32": [
+        sys.executable,
+        "-c",
+        "import sys, winsound; winsound.PlaySound(sys.argv[1], winsound.SND_FILENAME)",
+    ],
+}.get(sys.platform, [])
+
 pytestmark = pytest.mark.skipif(
-    os.environ.get("ROOMKIT_DEVICES_LIVE") != "1" or shutil.which("afplay") is None,
+    os.environ.get("ROOMKIT_DEVICES_LIVE") != "1"
+    or not _PLAYER
+    or shutil.which(_PLAYER[0]) is None,
     reason="set ROOMKIT_DEVICES_LIVE=1 (needs the permission, plays a quiet tone)",
 )
 
@@ -42,12 +56,13 @@ def _rms(data: bytes) -> float:
 
 
 def test_hears_a_process_that_starts_after_the_capture(tmp_path: Path) -> None:
-    assert rd.audio_capture_permission() == "granted"
+    if sys.platform == "darwin":
+        assert rd.audio_capture_permission() == "granted"
     tone = tmp_path / "tone.wav"
     _tone(tone)
-    # Everything but this process: afplay does not exist yet when the tap is created.
+    # Start listening before the player exists.
     with rd.AppAudioCapture(system=True) as capture:
-        player = subprocess.Popen(["afplay", str(tone)])
+        player = subprocess.Popen([*_PLAYER, str(tone)])
         try:
             levels = []
             deadline = time.monotonic() + 2.5
@@ -70,7 +85,7 @@ def test_microphone_and_playing_app_have_independent_frames(tmp_path: Path) -> N
     tone = tmp_path / "call.wav"
     _tone(tone, seconds=5)
     with rd.AudioCapture.microphone(device_uid=device.uid) as mic:
-        player = subprocess.Popen(["afplay", str(tone)])
+        player = subprocess.Popen([*_PLAYER, str(tone)])
         try:
             with rd.AudioCapture(pids=[player.pid]) as app:
                 deadline = time.monotonic() + 3
@@ -105,7 +120,8 @@ def test_microphone_and_playing_app_have_independent_frames(tmp_path: Path) -> N
 def test_ducks_and_restores_the_other_applications() -> None:
     # What can be checked without ears: the tap and the replay open on the default output,
     # and let go. Whether it sounds right: examples/duck.py, with music playing.
-    assert rd.audio_capture_permission() == "granted"
+    if sys.platform == "darwin":
+        assert rd.audio_capture_permission() == "granted"
     ducker = rd.OutputDucker(fade_ms=100)
     ducker.duck()
     try:
@@ -119,3 +135,127 @@ def test_ducks_and_restores_the_other_applications() -> None:
         ducker.restore()
     assert not ducker.ducked
     assert time.monotonic() - started < 1.0
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="uses PulseAudio clients")
+def test_linux_filters_simultaneous_players_and_follows_their_exit(tmp_path: Path) -> None:
+    tone, silence = tmp_path / "tone.wav", tmp_path / "silence.wav"
+    _tone(tone, seconds=6)
+    _tone(silence, seconds=6, hz=0)
+    loud = subprocess.Popen([*_PLAYER, str(tone)])
+    quiet = subprocess.Popen([*_PLAYER, str(silence)])
+    try:
+        with (
+            rd.AudioCapture(pids=[loud.pid], channels=2) as selected,
+            rd.AudioCapture(pids=[quiet.pid]) as other,
+            rd.AudioCapture(system=True, exclude_pids=[loud.pid]) as system,
+        ):
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline:
+                active = selected.read(0.5)
+                silent = other.read(0.5)
+                mixed = system.read(0.5)
+                if active and silent and mixed and _rms(active.data) > 300:
+                    assert active.channels == 2 and active.frames == 320
+                    assert selected.matched_pids == [loud.pid]
+                    assert other.matched_pids == [quiet.pid]
+                    assert _rms(silent.data) < 2
+                    assert loud.pid in system.matched_pids
+                    # The excluded tone should be absent on an isolated test server.
+                    if os.environ.get("ROOMKIT_DEVICES_ISOLATED") == "1":
+                        assert _rms(mixed.data) < 2
+                    break
+            else:
+                pytest.fail("did not hear the selected player")
+            loud.terminate()
+            loud.wait(timeout=3)
+            deadline = time.monotonic() + 2
+            while selected.matched_pids and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert selected.matched_pids == []
+    finally:
+        for player in (loud, quiet):
+            player.terminate()
+            player.wait(timeout=3)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="uses the PulseAudio cable")
+def test_linux_virtual_microphone_carries_the_voice(tmp_path: Path) -> None:
+    if not rd.virtual_microphone_installed() or shutil.which("parec") is None:
+        pytest.skip("requires the RoomKit virtual microphone and parec")
+    tone = tmp_path / "speech.wav"
+    _tone(tone, seconds=0.6, rate=24000)
+    with wave.open(str(tone), "rb") as source:
+        voice = source.readframes(source.getnframes())
+    recording = tmp_path / "heard.raw"
+    with (
+        rd.VirtualMicrophone(buffer_ms=100) as mic,
+        recording.open("wb") as out,
+        subprocess.Popen(
+            [
+                "parec",
+                "--device=roomkit_microphone",
+                "--raw",
+                "--format=s16le",
+                "--channels=1",
+                "--rate=48000",
+                "--latency-msec=20",
+            ],
+            stdout=out,
+        ) as reader,
+    ):
+        try:
+            deadline = time.monotonic() + 3
+            while reader.pid not in {a.pid for a in rd.list_virtual_microphone_apps()}:
+                assert reader.poll() is None and time.monotonic() < deadline
+                time.sleep(0.02)
+            mic.write(voice, 24000)
+            mic.flush()
+            time.sleep(0.35)
+        finally:
+            reader.terminate()
+    assert _rms(recording.read_bytes()) > 300
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or os.environ.get("ROOMKIT_DEVICES_ISOLATED") != "1",
+    reason="changes stream volumes on an isolated PulseAudio server",
+)
+def test_linux_ducking_respects_exclusions_and_manual_volume(tmp_path: Path) -> None:
+    def volume(pid: int) -> tuple[str, int]:
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            data = subprocess.check_output(["pactl", "--format=json", "list", "sink-inputs"])
+            for stream in json.loads(data):
+                if stream["properties"].get("application.process.id") == str(pid):
+                    channel = next(iter(stream["volume"].values()))
+                    return str(stream["index"]), int(channel["value"])
+            time.sleep(0.02)
+        pytest.fail(f"no playback stream for {pid}")
+
+    tone = tmp_path / "tone.wav"
+    _tone(tone, seconds=8)
+    player = subprocess.Popen([*_PLAYER, str(tone)])
+    excluded = subprocess.Popen([*_PLAYER, str(tone)])
+    ducker = rd.OutputDucker(exclude_pids=[excluded.pid], fade_ms=50)
+    try:
+        index, original = volume(player.pid)
+        _, untouched = volume(excluded.pid)
+        ducker.duck()
+        time.sleep(0.3)
+        assert 0 < volume(player.pid)[1] < original
+        assert volume(excluded.pid)[1] == untouched
+        ducker.restore()
+        assert volume(player.pid)[1] == pytest.approx(original, abs=1)
+        ducker.duck()
+        time.sleep(0.3)
+        subprocess.run(["pactl", "set-sink-input-volume", index, "33%"], check=True)
+        manual = volume(player.pid)[1]
+        ducker.close()
+        assert volume(player.pid)[1] == manual
+        subprocess.run(["pactl", "set-sink-input-volume", index, str(original)], check=True)
+    finally:
+        ducker.close()
+        for process in (player, excluded):
+            process.terminate()
+            process.wait(timeout=3)

@@ -2,7 +2,7 @@
 name = "roomkit-devices"
 version = "0.3.0"
 edition = "2024"
-description = "Desktop devices for an AI assistant: hear an application, speak through a virtual microphone, show through a virtual camera."
+description = "Application, system and microphone audio capture, virtual microphone output and audio ducking for RoomKit on macOS, Linux and Windows."
 license = "MIT"
 publish = false
 
@@ -18,3 +18,18 @@ objc2-core-audio = "0.3"
 objc2-core-audio-types = "0.3"
 objc2-core-foundation = "0.3"
 objc2-foundation = "0.3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2.190"
+libpulse-binding = "2.30.1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+wasapi = "0.28.0"
+windows = { version = "0.62.2", features = [
+    "Wdk_System_SystemServices",
+    "Win32_Media_Audio",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Performance",
+    "Win32_System_SystemInformation",
+] }

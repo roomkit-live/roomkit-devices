@@ -11,10 +11,9 @@ other application while a session lasts::
     focus = AudioFocus(SystemDucking())
     backend = LocalAudioBackend(audio_focus=focus)
 
-It lowers them through ``OutputDucker``: this process is never lowered (the assistant's voice),
-what was lowered comes back when the process ends (macOS releases the tap), ``lower`` raises
-``PermissionError`` before changing anything when macOS does not let this app hear the others,
-and the lowered sound follows the default output. macOS 14.2 or later.
+The provider uses a Core Audio tap on macOS 14.2+, PulseAudio stream volumes on Linux
+and WASAPI session volumes on Windows. It leaves this process at its original level.
+Always restore or close the provider at the end of a session.
 
 Needs ``roomkit`` (the ``focus`` extra).
 """

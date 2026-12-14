@@ -1,8 +1,8 @@
 # roomkit-devices
 
 Rust core + PyO3 binding giving a desktop AI assistant its devices: hear an application,
-speak through a virtual microphone, show through a virtual camera. macOS first; Linux and
-Windows backends go behind the same API.
+speak through a virtual microphone and lower other applications. Core Audio, PulseAudio
+(including PipeWire-Pulse) and WASAPI share the same API. Virtual cameras are planned.
 
 ## Commands
 
@@ -24,6 +24,9 @@ cargo run --example mic_loopback                # RoomKit Microphone end to end 
 - `crates/roomkit-devices` — the library, usable from Rust (luge-desktop) without Python.
   `capture.rs` / `microphone.rs` public APIs · `convert.rs` mix → resample (rubato `Fft`,
   fixed output) → frames, timestamps, `flush` · `queue.rs` bounded queue, drops the oldest ·
+  `feed.rs` / `mix.rs` shared virtual microphone writer, renderer and relay ·
+  `desktop/` capture, virtual microphone and ducking workers for Linux and Windows ·
+  `linux/` PulseAudio streams · `windows/` WASAPI sessions and process trees ·
   `macos/` Core Audio: `processes.rs`, `tap.rs`, `permission.rs`, `microphone.rs` (the feed
   player), `hal.rs` (property access, device by UID, host clock, run-time symbol lookup).
 - `crates/roomkit-audio-driver` — the macOS AudioServerPlugIn (cdylib; `Info.plist` names the

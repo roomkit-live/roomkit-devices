@@ -7,3 +7,6 @@ pub(crate) mod passthrough;
 pub(crate) mod permission;
 pub(crate) mod processes;
 pub(crate) mod tap;
+
+pub(crate) use passthrough::list_input_devices;
+pub(crate) use processes::list_audio_apps;

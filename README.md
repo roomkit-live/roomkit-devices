@@ -1,20 +1,40 @@
 # roomkit-devices
 
-Desktop devices for an AI assistant on your own computer: **hear** what an application
-plays, **speak** through a virtual microphone and **show** through a virtual camera. Any
-video-call app (Zoom, Meet, Teams…) can then pick "RoomKit" as its microphone and camera.
-
-One Rust core with a Python binding, so an assistant does not have to stitch together a
-virtual audio driver, a capture library and a camera plugin. Real-time audio stays in Rust
-threads, outside Python's GIL. macOS first.
+RoomKit Devices gives Rust and Python applications access to desktop audio on macOS,
+Linux and Windows. Capture a call and the local microphone separately, record system
+audio, speak through a virtual microphone or lower other apps while an assistant talks.
+The Rust core processes audio outside Python's GIL.
 
 | | macOS | Linux | Windows |
 |---|---|---|---|
-| Hear an application | ✅ Core Audio process tap (14.2+) | — | — |
-| Virtual microphone | ✅ RoomKit audio driver (AudioServerPlugIn) | planned: PipeWire source | planned: driver |
+| Application and system output | Core Audio process tap (14.2+) | PulseAudio / PipeWire-Pulse stream monitors | WASAPI process loopback (build 20348+) |
+| Local microphone | Core Audio | PulseAudio / PipeWire-Pulse | WASAPI |
+| Virtual microphone and passthrough | RoomKit AudioServerPlugIn | RoomKit source and feed | Installed virtual audio cable |
+| Lower other apps | Muted process tap (14.2+) | Stream volumes | Session volumes |
 | Virtual camera | planned: CoreMediaIO Camera Extension | planned: v4l2loopback | planned: `MFCreateVirtualCamera` |
 
 ## Install
+
+### Linux and Windows
+
+Build this checkout with Python 3.12 or newer and a Rust toolchain supporting edition 2024.
+The published 0.3.0 wheel covers Apple silicon. On Linux install the PulseAudio development
+files and use a running PulseAudio server or PipeWire with its PulseAudio service.
+On Debian or Ubuntu the packages for building and running the examples are
+`libpulse-dev pkg-config pulseaudio-utils`. Windows builds use the MSVC Rust toolchain
+and the Visual Studio C++ build tools.
+
+```bash
+python -m pip install .
+# Optional RoomKit integrations
+python -m pip install '.[call,focus]'
+```
+
+Use `python examples/record_app.py --list` to see the identifiers for your desktop.
+Application and system capture work without a virtual microphone. To speak into a call,
+set up the [Linux source](#linux-source) or [Windows cable](#windows-cable).
+
+### macOS
 
 On an Apple silicon Mac with Python 3.12 or later, install the prebuilt wheel from PyPI. Capturing
 an application's sound requires macOS 14.2 or later.
@@ -35,23 +55,37 @@ import roomkit_devices as rd
 for app in rd.list_audio_apps():
     print(app.pid, app.bundle_id, app.name, app.is_playing)
 
-with rd.AppAudioCapture(bundle_ids=["us.zoom.xos"]) as capture:  # 16 kHz mono, 20 ms
-    while (frame := capture.read(timeout=1.0)) is not None:
-        handle(frame.data, frame.timestamp_ns)  # s16le bytes, time.monotonic_ns() clock
+pid = int(input("PID of the application to capture: "))
+with rd.AppAudioCapture(pids=[pid]) as capture:  # 16 kHz mono, 20 ms
+    frame = capture.read(timeout=1.0)
+    if frame is not None:
+        print(frame.frames, frame.sample_rate, frame.timestamp_ns)
 ```
 
 `async for frame in rd.frames(capture)` gives the same frames to asyncio.
 
-- A bundle ID takes the app's helpers along: `com.google.Chrome` also captures
+Use `bundle_ids` with the values from `list_audio_apps()`. You can also select current
+processes directly with `pids=[...]`. The same identifiers work for exclusions and ducking.
+
+- Linux uses the PulseAudio application ID, falling back to the process binary name.
+  Each playback stream is [monitored individually](https://www.freedesktop.org/software/pulseaudio/doxygen/stream_8h.html).
+  Streams without an identifiable PID and the virtual microphone feed are skipped.
+- Windows uses executable names, such as `chrome.exe`, matched case-insensitively.
+  [WASAPI process loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/)
+  requires Windows build 20348 or later. It captures descendants too. A parent whose tree
+  contains this process or an excluded process is skipped to protect the exclusion.
+- On macOS a bundle ID takes the app's helpers along: `com.google.Chrome` also captures
   `com.google.Chrome.helper`, where a Meet call plays.
 - Processes that start playing after the capture began join it: start listening before
   joining the call.
-- `AppAudioCapture(system=True)` captures everything except `exclude_bundle_ids` /
-  `exclude_pids` — and always except this process, so an assistant never hears its own voice
-  through it.
-- The tapped app still plays through your speakers or headphones (the tap is unmuted).
-- No microphone is opened: the tap's aggregate device has no sub-device, so a Bluetooth
-  headset never drops to its call profile.
+- `AppAudioCapture(system=True)` includes other applications by default and applies
+  `exclude_bundle_ids` and `exclude_pids`. The current process is always excluded.
+- The app still plays through your speakers or headphones. Capturing playback opens no microphone.
+- Linux and Windows refresh the playback list about every 150 ms. Very short sounds and
+  the beginning of a new stream can be missed. System capture mixes the identifiable
+  playback streams that pass the filters. It never falls back to an unfiltered device mix.
+  Both backends request 48 kHz from the server and timestamp frames on a monotonic timeline,
+  with silence for gaps. Timestamps estimate the time of the audio and can include device latency.
 
 ### Read the local microphone and the meeting separately
 
@@ -62,7 +96,8 @@ RoomKit, speech recognition, or the virtual microphone driver.
 ```python
 import roomkit_devices as rd
 
-with rd.AudioCapture.microphone() as mic, rd.AudioCapture(bundle_ids=["us.zoom.xos"]) as meeting:
+pid = int(input("PID of the call application: "))
+with rd.AudioCapture.microphone() as mic, rd.AudioCapture(pids=[pid]) as meeting:
     # Each capture has its own queue. Poll either one or use rd.frames() in separate tasks.
     for capture in (mic, meeting):
         frame = capture.read(timeout=0.5)
@@ -76,11 +111,15 @@ The app stream contains everything the selected app plays. For Meet in Chrome th
 other audible Chrome tabs. A microphone also captures sound that reaches it from speakers.
 macOS controls access to the microphone and to system audio separately.
 
-To see both levels during a call, run `uv run python examples/call_levels.py us.zoom.xos`
-or use `com.google.Chrome` for Meet in Chrome. Speak, listen to the other side, then overlap.
+To see both levels during a call, run `python examples/call_levels.py APP_ID` with the
+identifier from `list_audio_apps()`, such as `us.zoom.xos` on macOS or `chrome.exe` on Windows.
 The example displays levels and discards the audio.
 
 ### Permission
+
+Linux and Windows report `"unknown"` for the macOS permission preflight. Device and
+server errors surface when opening or reading the capture. On Windows allow microphone
+access for desktop apps to use a local input.
 
 macOS asks for **System Audio Recording** the first time. Without it, a tap delivers
 **silence, not an error** — check `rd.audio_capture_permission()` (`"granted"`, `"denied"`,
@@ -95,8 +134,9 @@ usage string in its `Info.plist`.
 
 ## Speak through RoomKit Microphone
 
-The RoomKit audio driver adds **RoomKit Microphone** to the computer: pick it as the microphone
-in Zoom, Meet or QuickTime, and they hear what the assistant plays into it.
+Select the input named by `rd.virtual_microphone_name()` in Zoom, Meet or Teams.
+It carries the audio the assistant writes to the virtual microphone. Leave the system's
+default input and output set to your usual devices.
 
 ```python
 with rd.VirtualMicrophone() as mic:  # 48 kHz mono inside; any rate in
@@ -111,14 +151,12 @@ with rd.VirtualMicrophone() as mic:  # 48 kHz mono inside; any rate in
   queued — a voice generated faster than real time goes out at the speed it is spoken.
 - `clear()` drops what is queued, and a `write` waiting for room returns at once.
 - With nothing queued, the microphone is silent; nothing a past run left behind comes out.
-- `rd.virtual_microphone_installed()` says whether the driver is there; without it, `start()`
-  raises `NotInstalledError`.
-- `rd.list_virtual_microphone_apps()` lists the processes recording from RoomKit Microphone:
-  the calls it speaks into (for a web call, the browser's audio helper, its `app_bundle_id`
-  the browser). The call to hear is found there, never picked.
-- `rd.virtual_microphone_name()` is the microphone's name as the system shows it, read from the
-  device (`None` without the driver): match device lists against it, never a copy of the name
-  — an app hides it from its own microphones, where it would hear itself.
+- `rd.virtual_microphone_installed()` checks for the virtual microphone and its feed.
+  If the driver or cable is missing, `start()` raises `NotInstalledError`.
+- `rd.list_virtual_microphone_apps()` lists other processes recording from the virtual
+  microphone. For a web call, the recording process can be a browser helper.
+- `rd.virtual_microphone_name()` returns the input name shown by the system or `None`
+  when unavailable. Use it to hide the virtual input from your app's microphone picker.
 
 ### Your voice too: passthrough
 
@@ -126,9 +164,8 @@ A computer is one participant in a call. Picking RoomKit Microphone in the call 
 microphone, so relay it: `VirtualMicrophone(passthrough=True)` mixes the default input (or
 `passthrough=<uid>`, from `rd.list_input_devices()`) with the assistant's voice.
 
-- Your voice arrives about 40 ms later than through the real microphone: 30 ms kept queued
-  against the two devices' different clocks (a frame is skipped or repeated now and then to
-  follow them), plus a buffer each side.
+- The relay keeps about 30 ms queued to compensate for clock drift. The two devices and
+  the audio server add their own latency.
 - `mic.passthrough_muted = True` silences you, not the assistant — a call's own mute button
   silences both.
 - RoomKit Microphone can never relay itself (it refuses when it is the default input).
@@ -138,9 +175,41 @@ microphone, so relay it: `VirtualMicrophone(passthrough=True)` mixes the default
 - If the assistant also plays on your speakers, your microphone hears it and the call gets it
   twice: wear headphones, or keep the assistant's voice off the speakers.
 
+### Linux source
+
+Run as the desktop user. The helper loads a null sink named `roomkit_feed` and a
+[remapped source](https://docs.pipewire.org/page_pulse_module_remap_source.html)
+named `roomkit_microphone` in the current audio server. Re-run after a server restart.
+
+```bash
+scripts/microphone-linux.sh install
+python examples/speak.py --tone 3
+```
+
+Choose **RoomKit Microphone** as the call input. The feed is visible as an output.
+Keep other apps off that output since the call hears everything sent to it.
+Run `scripts/microphone-linux.sh uninstall` to remove both devices.
+
+### Windows cable
+
+Use a dedicated virtual audio cable. The Windows backend connects to existing endpoints.
+The default names match [VB-CABLE](https://vb-audio.com/Cable/). RoomKit plays to
+`CABLE Input (VB-Audio Virtual Cable)` and the call records from
+`CABLE Output (VB-Audio Virtual Cable)`. For another cable or renamed endpoints,
+set both exact Windows friendly names before starting the app.
+
+```powershell
+$env:ROOMKIT_FEED_NAME = "RoomKit Microphone Feed"
+$env:ROOMKIT_MICROPHONE_NAME = "RoomKit Microphone"
+python examples/speak.py --tone 3
+```
+
+The feed must be the playback end of the cable and the microphone its recording end.
+RoomKit checks both endpoints and never falls back to the default speakers.
+
 ### Installing the driver
 
-Open Terminal in the extracted source directory. Building the driver requires Rust with Cargo
+On macOS open Terminal in the extracted source directory. Building the driver requires Rust with Cargo
 and the Xcode Command Line Tools.
 
 ```bash
@@ -157,17 +226,18 @@ the feed stays out of every device list. The local build is signed for this Mac 
 ## Join a call with RoomKit
 
 `roomkit_devices.call.CallAudioBackend` is a RoomKit `VoiceBackend` for both voice modes (a
-`VoiceChannel`, a realtime channel's transport). Install the wheel with its `call` extra
+`VoiceChannel`, a realtime channel's transport). Install the `call` extra
 to include `roomkit[local-audio]`.
 
 ```bash
-python -m pip install 'roomkit-devices[call]==0.3.0'
+python -m pip install '.[call]'  # from this checkout on any platform
 ```
 
 ```python
 from roomkit_devices.call import CallAudioBackend
 
-backend = CallAudioBackend(app_bundle_ids=["us.zoom.xos"], output_sample_rate=24000)
+app_id = input("Application ID from list_audio_apps(): ")
+backend = CallAudioBackend(app_bundle_ids=[app_id], output_sample_rate=24000)
 ```
 
 In a VoiceChannel, bind each input to its own RoomKit participant to keep its origin
@@ -210,10 +280,10 @@ Read `frame.metadata["audio_source"]` on each frame, including during overlap.
 
 `roomkit_devices.focus.SystemDucking` is RoomKit's `DuckingProvider` (RFC §12.13). Give it to
 an `AudioFocus`: a local transport built with that focus lowers every other application while a
-session lasts, and brings them back when it ends. Install the wheel with its `focus` extra.
+session lasts, and brings them back when it ends. Install the `focus` extra.
 
 ```bash
-python -m pip install 'roomkit-devices[focus]==0.3.0'
+python -m pip install '.[focus]'  # from this checkout on any platform
 ```
 
 ```python
@@ -225,8 +295,14 @@ focus = AudioFocus(SystemDucking(), AudioFocusConfig(level_db=-15.0, fade_ms=300
 backend = LocalAudioBackend(audio_focus=focus)
 ```
 
-It lowers them through `OutputDucker` (macOS 14.2 or later, the System Audio Recording
-permission): every other application is taken off the speakers by a muted process tap and
+On Linux and Windows `OutputDucker` adjusts individual stream or session volumes.
+Use the context manager or call `restore()` or `close()` on shutdown. RoomKit preserves
+manual volume changes it observes. A force-killed process or an audio server disconnect
+can leave volumes lowered. The reported output is the current default, while sessions
+keep their original routing.
+
+On macOS 14.2 or later `OutputDucker` needs the System Audio Recording permission.
+Every other application is taken off the speakers by a muted process tap and
 played again lower on the default output, followed when it changes. This process, the
 assistant's voice, is never lowered; macOS releases the tap when the process ends, so nothing
 stays lowered after a crash. Without the permission, `lower` raises `PermissionError` before
@@ -248,8 +324,10 @@ uv run python examples/speak.py --passthrough --seconds 60   # + relay your micr
 ```
 
 `uv sync` rebuilds the extension whenever a `.rs` file changes (`[tool.uv] cache-keys`).
-Tests that need the permission and real audio run with `ROOMKIT_DEVICES_LIVE=1`; the
-microphone's run when the driver is installed.
+Set `ROOMKIT_DEVICES_LIVE=1` for tests that play a tone via `afplay`, `paplay` or
+`winsound`. Virtual microphone tests run when the cable or driver is installed.
+Use `ROOMKIT_DEVICES_ISOLATED=1` only with a dedicated Linux test server. It enables
+extra assertions about silence and changes test stream volumes.
 
 ## Layout
 
@@ -259,13 +337,17 @@ crates/roomkit-devices/      the Rust library (usable from Rust directly: luge-d
   src/microphone.rs          public virtual microphone API
   src/convert.rs             mixing, resampling (rubato), framing, timestamps
   src/queue.rs               bounded frame queue (drops the oldest)
-  src/macos/                 Core Audio: process list, tap + aggregate + IOProc, permission,
-                             the feed player
+  src/feed.rs, src/mix.rs    shared virtual microphone queue, renderer and relay
+  src/macos/                 Core Audio process taps and driver I/O
+  src/desktop/               Linux and Windows capture, feed and ducking workers
+  src/linux/                 PulseAudio and PipeWire-Pulse streams
+  src/windows/               WASAPI endpoints, sessions and process trees
 crates/roomkit-audio-driver/ the macOS audio driver (AudioServerPlugIn, a cdylib) + Info.plist
 crates/roomkit-devices-py/   PyO3 binding → roomkit_devices._native
 python/roomkit_devices/      the Python package (re-exports, asyncio helper, stubs,
                              call.py: the RoomKit backend)
-scripts/driver.sh            build, install, uninstall the driver
+scripts/driver.sh            build, install, uninstall the macOS driver
+scripts/microphone-linux.sh  install and remove the Linux virtual microphone
 ```
 
 ## Next
@@ -273,11 +355,11 @@ scripts/driver.sh            build, install, uninstall the driver
 1. **Virtual camera (macOS)** — a CoreMediaIO Camera Extension fed through its sink stream,
    activated by a small signed helper app ("RoomKit Devices.app") that also installs the
    audio driver. Needs an Apple Developer ID.
-2. Linux (PipeWire, v4l2loopback), then Windows.
+2. Virtual cameras for Linux and Windows.
 
 ## Known gaps
 
-- The microphone runs at 48 kHz mono only; the HAL converts for apps that ask otherwise.
+- The virtual microphone feed runs at 48 kHz mono. The OS converts to the endpoint format.
 - The passthrough keeps the input device it opened with: switching the default input (AirPods
   connecting) is not followed yet, nor is a rate change of that device. A microphone
   delivering bursts longer than ~30 ms (some Bluetooth headsets) runs dry now and then

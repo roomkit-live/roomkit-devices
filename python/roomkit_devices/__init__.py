@@ -1,9 +1,8 @@
-"""Desktop devices for an AI assistant.
+"""RoomKit audio devices for macOS, Linux and Windows.
 
-Hear what an application plays (a video call, without the music or the notifications), speak
-through RoomKit Microphone, a virtual input the call can pick, lower what other applications play
-while the assistant talks (``roomkit_devices.focus``), and — coming next — show through a
-virtual camera. One Rust core for every OS; macOS first.
+Capture application, system and microphone audio, speak through a virtual microphone
+and lower other applications while an assistant talks. The Rust core processes audio
+outside Python's GIL.
 """
 
 from roomkit_devices._native import (

@@ -56,7 +56,9 @@ class AudioApp:
 class AudioCapture:
     """Live capture of what applications play, as fixed-size frames.
 
-    ``bundle_ids`` take the processes working for the app along — its helpers
+    Use identifiers from ``list_audio_apps()``. On Linux these are application IDs or binary
+    names. Windows uses executable names and captures process trees.
+    On macOS ``bundle_ids`` take the processes working for the app along — its helpers
     (``com.google.Chrome.helper``), the WebKit process that plays for Safari or a Tauri app —
     and processes that start playing later join the capture.
     ``system=True`` captures everything except ``exclude_*`` — and always except this process.
@@ -140,7 +142,7 @@ class VirtualMicrophone:
         self, *, buffer_ms: int = 1000, passthrough: bool | str | None = None
     ) -> None: ...
     def start(self) -> None:
-        """Raises ``NotInstalledError`` when the RoomKit audio driver is missing."""
+        """Raises ``NotInstalledError`` when the driver or virtual cable is missing."""
     def write(self, data: bytes, sample_rate: int, channels: int = 1) -> None:
         """Queues ``s16le`` audio at any rate; returns early when ``clear()`` drops it."""
     def flush(self) -> None:
@@ -178,10 +180,8 @@ class VirtualMicrophone:
 class OutputDucker:
     """Lowers what other applications play while an assistant talks, and brings it back.
 
-    ``duck()`` takes every other application off the speakers (a muted process tap)
-    and plays it again ``level_db`` lower on the default output, fading over ``fade_ms``;
-    ``restore()`` fades back up and lets them play directly again. This process is never
-    lowered. Nothing stays lowered after the process: macOS releases the tap when it ends.
+    The fade uses a muted process tap on macOS, stream volumes on Linux and session
+    volumes on Windows. Always restore or close the ducker. This process is never lowered.
     """
 
     def __init__(
@@ -194,7 +194,7 @@ class OutputDucker:
     ) -> None: ...
     def duck(self) -> None:
         """Raises ``PermissionError`` before lowering anything when macOS does not let this app
-        hear other applications, ``UnsupportedError`` before macOS 14.2 or on another OS."""
+        hear other applications, ``UnsupportedError`` before macOS 14.2."""
     def restore(self) -> None:
         """Returns once the level is back (the fade's length)."""
     def close(self) -> None:
@@ -203,7 +203,7 @@ class OutputDucker:
     def ducked(self) -> bool: ...
     @property
     def output_device(self) -> str | None:
-        """The output their sound plays on while lowered (the default output, followed)."""
+        """The current default output. Linux and Windows preserve per-application routing."""
     @property
     def error(self) -> str | None:
         """Why lowering stopped by itself (no output left), if it did."""

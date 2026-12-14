@@ -3,6 +3,8 @@
 
 use crate::{Error, Result};
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use crate::desktop::ducking::Ducker as Platform;
 #[cfg(target_os = "macos")]
 use crate::macos::ducking::Ducker as Platform;
 
@@ -56,8 +58,8 @@ impl DuckingConfig {
 
 /// Lowers every other application's sound on demand, and brings it back.
 ///
-/// Nothing stays lowered after this process: on macOS the system releases what lowers the
-/// sound when the process ends, however it ends.
+/// On macOS the system releases the tap when the process ends. Linux and Windows
+/// adjust per-application volumes. Always restore or close before exiting.
 pub struct OutputDucker {
     inner: Platform,
 }
@@ -94,8 +96,7 @@ impl OutputDucker {
         self.inner.is_ducked()
     }
 
-    /// The output their sound plays on while lowered: the system's default output, followed
-    /// when it changes.
+    /// The current default output. On Linux and Windows applications keep their own routing.
     pub fn output_device(&self) -> Option<String> {
         self.inner.output_device()
     }
@@ -111,10 +112,10 @@ impl OutputDucker {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 struct Platform;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 impl Platform {
     fn new(_: DuckingConfig) -> Self {
         Self

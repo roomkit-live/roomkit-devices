@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Linux and Windows support application, system and microphone capture, device and process discovery, and per-application ducking through the existing Rust and Python APIs.
+- Linux uses PulseAudio or PipeWire-Pulse. `scripts/microphone-linux.sh` creates RoomKit Microphone for the current session.
+- Windows uses WASAPI process loopback (build 20348+) and a separately installed virtual audio cable for microphone output.
+- All three platforms share the virtual microphone queue, conversion, interruption handling and passthrough mixer.
+
 ## 0.3.0
 
 - `OutputDucker` lowers what other applications play while an assistant talks, and brings it back (macOS 14.2 or later).

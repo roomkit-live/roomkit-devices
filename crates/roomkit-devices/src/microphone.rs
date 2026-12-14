@@ -2,7 +2,8 @@
 //!
 //! On macOS it comes from the RoomKit audio driver (`crates/roomkit-audio-driver`), installed
 //! once with admin rights. What this library plays into the driver's hidden feed comes out of
-//! the microphone; with nothing playing, the microphone is silent.
+//! the microphone. Linux uses a dedicated sink and remapped source, Windows an
+//! installed virtual cable. With nothing playing, the microphone is silent.
 //!
 //! A computer is one participant in a call: with a passthrough, the person's real microphone
 //! is relayed into RoomKit Microphone too, so the call hears them and their assistant.
@@ -11,8 +12,8 @@ use std::time::Duration;
 
 use crate::{AudioApp, Error, Result};
 
-#[cfg(target_os = "macos")]
-use crate::macos::microphone::FeedPlayer as Platform;
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+use crate::feed::FeedPlayer as Platform;
 
 /// Whose voice RoomKit Microphone carries besides what is written to it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -68,23 +69,23 @@ pub struct InputDevice {
 
 /// The input devices a passthrough can relay: every one but RoomKit's own.
 pub fn list_input_devices() -> Result<Vec<InputDevice>> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
-        crate::macos::passthrough::list_input_devices()
+        crate::platform::list_input_devices()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         Err(Error::Unsupported("a virtual microphone"))
     }
 }
 
-/// Whether this computer has RoomKit Microphone (its driver is installed and loaded).
+/// Whether the virtual microphone and its feed are available.
 pub fn virtual_microphone_installed() -> bool {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
-        crate::macos::microphone::installed()
+        crate::platform::microphone::installed()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         false
     }
@@ -94,11 +95,11 @@ pub fn virtual_microphone_installed() -> bool {
 /// read from the device itself; `None` without the driver. Match devices by it, never by a
 /// copy of the name.
 pub fn virtual_microphone_name() -> Result<Option<String>> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
-        crate::macos::microphone::name()
+        crate::platform::microphone::name()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         Ok(None)
     }
@@ -107,11 +108,11 @@ pub fn virtual_microphone_name() -> Result<Option<String>> {
 /// The processes recording from RoomKit Microphone right now: the calls it speaks into (a
 /// browser's audio helper for a web call). Empty when no app has chosen it as its microphone.
 pub fn list_virtual_microphone_apps() -> Result<Vec<AudioApp>> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
-        crate::macos::microphone::apps()
+        crate::platform::microphone::apps()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         Err(Error::Unsupported("a virtual microphone"))
     }
@@ -203,10 +204,10 @@ impl VirtualMicrophone {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 struct Platform;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 impl Platform {
     fn open(_: &MicrophoneConfig) -> Result<Self> {
         Err(Error::Unsupported("a virtual microphone"))

@@ -40,12 +40,12 @@ use objc2_foundation::NSUUID;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use super::hal::{IoProc, SYSTEM_OBJECT, check, get, get_string, global, stream_format};
-use super::passthrough::MicMix;
 use super::permission::audio_capture_permission;
 use super::tap::{DestroyTap, Retarget, create_aggregate, describe, process_refs, tap_functions};
 use crate::capture::{CaptureTarget, select};
 use crate::convert::FrameConverter;
 use crate::ducking::DuckingConfig;
+use crate::mix::MicMix;
 use crate::{Error, Permission, Result};
 
 /// How often the supervisor wakes to convert what the tap delivered.

@@ -19,7 +19,7 @@ def level(peak: int | None) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("app", help="application bundle ID, e.g. us.zoom.xos or com.google.Chrome")
+    parser.add_argument("app", help="application ID from examples/record_app.py --list")
     parser.add_argument("--device-uid", help="microphone UID (default: system input)")
     parser.add_argument("--seconds", type=float, default=20)
     args = parser.parse_args()

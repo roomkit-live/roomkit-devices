@@ -55,7 +55,15 @@ def main() -> int:
             print(f"{mark} {device.name:<35} {device.sample_rate:>6} Hz  {device.uid}")
         return 0
     if not rd.virtual_microphone_installed():
-        print("RoomKit Microphone is not installed: scripts/driver.sh install", file=sys.stderr)
+        setup = {
+            "darwin": "scripts/driver.sh install",
+            "linux": "scripts/microphone-linux.sh install",
+            "win32": "configure a virtual audio cable (see README)",
+        }
+        print(
+            f"Virtual microphone unavailable. Run or check {setup.get(sys.platform, 'README')}",
+            file=sys.stderr,
+        )
         return 1
     data, rate, channels = b"", 24000, 1
     if args.tone:

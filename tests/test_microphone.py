@@ -1,12 +1,12 @@
 """RoomKit Microphone, through the Python API.
 
-The tests that play need the driver (`scripts/driver.sh install`); without it, the one that
-checks the refusal runs instead.
+Tests that play need the virtual microphone configured for this platform.
 """
 
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -116,12 +116,11 @@ def test_an_unknown_input_is_refused() -> None:
 
 
 @needs_driver
-@pytest.mark.skipif(
-    not any(d.is_default for d in rd.list_input_devices()), reason="no default input"
-)
 def test_relays_the_default_input_and_mutes_it_alone() -> None:
+    default = next((d for d in rd.list_input_devices() if d.is_default), None)
+    if default is None:
+        pytest.skip("no default input")
     with rd.VirtualMicrophone(passthrough=True) as mic:
-        default = next(d for d in rd.list_input_devices() if d.is_default)
         assert mic.passthrough_device == default.name
         assert not mic.passthrough_muted
         mic.passthrough_muted = True
@@ -145,14 +144,18 @@ def test_without_the_driver_no_app_can_record_from_it() -> None:
 
 @needs_driver
 def test_its_name_is_read_from_the_device() -> None:
-    assert rd.virtual_microphone_name() == "RoomKit Microphone"  # the driver's (model.rs)
+    expected = "RoomKit Microphone"
+    if sys.platform == "win32":
+        expected = os.getenv("ROOMKIT_MICROPHONE_NAME", "CABLE Output (VB-Audio Virtual Cable)")
+    assert rd.virtual_microphone_name() == expected
 
 
 # Another process records from RoomKit Microphone, as a call does; this one is never listed.
 _RECORDER = """
 import sys
 import sounddevice as sd
-with sd.InputStream(device=sys.argv[1], channels=1, samplerate=48000):
+device = int(sys.argv[1]) if sys.platform == "win32" else sys.argv[1]
+with sd.InputStream(device=device, channels=1, samplerate=48000):
     print("recording", flush=True)
     sys.stdin.read()
 """
@@ -162,16 +165,41 @@ with sd.InputStream(device=sys.argv[1], channels=1, samplerate=48000):
 def test_lists_the_apps_recording_from_it() -> None:
     name = rd.virtual_microphone_name()
     assert name
+    if sys.platform == "linux":
+        # PortAudio normally enumerates ALSA devices, not individual Pulse sources.
+        if shutil.which("parec") is None:
+            pytest.skip("requires pulseaudio-utils")
+        with subprocess.Popen(
+            ["parec", "--device=roomkit_microphone", "--raw"], stdout=subprocess.DEVNULL
+        ) as client:
+            try:
+                deadline = time.monotonic() + 3
+                while client.pid not in {a.pid for a in rd.list_virtual_microphone_apps()}:
+                    assert client.poll() is None and time.monotonic() < deadline
+                    time.sleep(0.02)
+            finally:
+                client.terminate()
+        time.sleep(0.2)
+        assert client.pid not in {a.pid for a in rd.list_virtual_microphone_apps()}
+        return
+    sd = pytest.importorskip("sounddevice")
+    device: str | int = name
+    if sys.platform == "win32":
+        device = next(
+            i
+            for i, dev in enumerate(sd.query_devices())
+            if dev["name"] == name
+            and sd.query_hostapis(dev["hostapi"])["name"] == "Windows WASAPI"
+        )
     recorder = subprocess.Popen(
-        [sys.executable, "-c", _RECORDER, name],
+        [sys.executable, "-c", _RECORDER, str(device)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
     )
-    sd = pytest.importorskip("sounddevice")
     try:
         assert recorder.stdout is not None and recorder.stdout.readline() == "recording\n"
-        own = sd.InputStream(device=name, channels=1, samplerate=48000)
+        own = sd.InputStream(device=device, channels=1, samplerate=48000)
         with own:
             pids = {app.pid for app in rd.list_virtual_microphone_apps()}
         assert recorder.pid in pids

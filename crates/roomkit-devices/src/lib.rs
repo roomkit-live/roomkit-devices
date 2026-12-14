@@ -1,9 +1,23 @@
-//! Desktop devices for an AI assistant: hear an application, speak through a virtual
-//! microphone, show through a virtual camera — one core for every OS, with a Python binding.
+//! Capture application, system and microphone audio, speak through a virtual microphone
+//! and lower other applications while an assistant talks. Available in Rust and Python.
 //!
-//! macOS first. Today: hearing what applications play (Core Audio process taps, macOS 14.2+),
-//! speaking through RoomKit Microphone (the RoomKit audio driver), and lowering what other
-//! applications play while the assistant talks.
+//! Core Audio on macOS, PulseAudio (including PipeWire-Pulse) on Linux, WASAPI on Windows.
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod desktop;
+#[cfg(target_os = "linux")]
+#[path = "linux/mod.rs"]
+mod platform;
+#[cfg(target_os = "windows")]
+#[path = "windows/mod.rs"]
+mod platform;
+#[cfg(target_os = "macos")]
+use macos as platform;
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+mod feed;
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+mod mix;
 
 mod capture;
 mod convert;

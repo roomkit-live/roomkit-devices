@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use crate::{AudioFrame, AudioSource, Error, Result};
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use crate::desktop::capture::Capture as Platform;
 #[cfg(target_os = "macos")]
 use crate::macos::tap::TapCapture as Platform;
 
@@ -13,7 +15,9 @@ pub enum CaptureTarget {
     /// The selected input device, or the default input at start. RoomKit's own devices
     /// are excluded to avoid capturing the virtual microphone's outgoing mix.
     Microphone { device_uid: Option<String> },
-    /// What these applications play. A bundle ID takes the processes working for the app
+    /// What these applications play. Use IDs from list_audio_apps(). Linux reports
+    /// application IDs or binary names, Windows reports executable names.
+    /// On macOS a bundle ID takes the processes working for the app
     /// along — its helpers (`com.google.Chrome.helper`), and the WebKit process that plays for
     /// Safari or a Tauri app — and processes that start playing after the capture began join it
     /// as they appear.
@@ -149,11 +153,11 @@ pub fn audio_capture_permission() -> Permission {
 
 /// Every process that has opened an audio device, this one included.
 pub fn list_audio_apps() -> Result<Vec<AudioApp>> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
-        crate::macos::processes::list_audio_apps()
+        crate::platform::list_audio_apps()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         Err(Error::Unsupported("application audio capture"))
     }
@@ -161,8 +165,8 @@ pub fn list_audio_apps() -> Result<Vec<AudioApp>> {
 
 /// Live capture of a microphone, selected applications, or system output as fixed-size frames.
 ///
-/// The OS delivers audio on a real-time thread; this library copies it into a lock-free ring
-/// there and nothing else. Mixing, resampling and framing happen on a worker thread, and
+/// Audio arrives through a real-time callback on macOS and polling on Linux and Windows.
+/// Mixing, resampling and framing happen on a worker thread, and
 /// `read` waits on finished frames — so a caller in Python never holds up the audio.
 pub struct AudioCapture {
     inner: Platform,
@@ -212,10 +216,10 @@ impl AudioCapture {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 struct Platform;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 impl Platform {
     fn start(_: CaptureConfig) -> Result<Self> {
         Err(Error::Unsupported("audio capture"))
@@ -241,6 +245,7 @@ impl Platform {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 /// An audio process, reduced to what selecting a capture needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ProcessRef {
@@ -251,6 +256,7 @@ pub(crate) struct ProcessRef {
     pub app_bundle_id: Option<String>,
 }
 
+#[cfg(any(target_os = "macos", test))]
 /// `wanted` itself, or one of its helpers: `com.google.Chrome.helper` belongs to
 /// `com.google.Chrome`, `com.google.Chromecast` does not.
 pub(crate) fn bundle_matches(bundle_id: &str, wanted: &str) -> bool {
@@ -259,6 +265,35 @@ pub(crate) fn bundle_matches(bundle_id: &str, wanted: &str) -> bool {
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
+impl CaptureTarget {
+    /// True for the included applications in Apps mode and the excluded
+    /// applications in System mode. The platform supplies its ID comparison.
+    pub(crate) fn lists(
+        &self,
+        pid: i32,
+        own_pid: i32,
+        ids: [Option<&str>; 2],
+        matches: impl Fn(&str, &str) -> bool,
+    ) -> bool {
+        let by = |bundle_ids: &[String], pids: &[i32]| {
+            pids.contains(&pid)
+                || ids
+                    .into_iter()
+                    .flatten()
+                    .any(|id| bundle_ids.iter().any(|wanted| matches(id, wanted)))
+        };
+        match self {
+            Self::Microphone { .. } => false,
+            Self::Apps { bundle_ids, pids } => pid != own_pid && by(bundle_ids, pids),
+            Self::System {
+                exclude_bundle_ids,
+                exclude_pids,
+            } => pid == own_pid || by(exclude_bundle_ids, exclude_pids),
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
 /// The processes a tap description lists: the ones captured for `Apps`, the ones left out for
 /// `System`. This process is never captured. Sorted by object ID, so two selections compare.
 pub(crate) fn select<'a>(
@@ -266,22 +301,15 @@ pub(crate) fn select<'a>(
     processes: &'a [ProcessRef],
     own_pid: i32,
 ) -> Vec<&'a ProcessRef> {
-    let by = |bundle_ids: &[String], pids: &[i32], p: &ProcessRef| {
-        pids.contains(&p.pid)
-            || [&p.bundle_id, &p.app_bundle_id]
-                .into_iter()
-                .flatten()
-                .any(|b| bundle_ids.iter().any(|w| bundle_matches(b, w)))
-    };
-    let mut selected: Vec<&ProcessRef> = processes
+    let mut selected: Vec<_> = processes
         .iter()
-        .filter(|p| match target {
-            CaptureTarget::Microphone { .. } => false,
-            CaptureTarget::Apps { bundle_ids, pids } => p.pid != own_pid && by(bundle_ids, pids, p),
-            CaptureTarget::System {
-                exclude_bundle_ids,
-                exclude_pids,
-            } => p.pid == own_pid || by(exclude_bundle_ids, exclude_pids, p),
+        .filter(|p| {
+            target.lists(
+                p.pid,
+                own_pid,
+                [p.bundle_id.as_deref(), p.app_bundle_id.as_deref()],
+                bundle_matches,
+            )
         })
         .collect();
     selected.sort_by_key(|p| p.object_id);

@@ -1,8 +1,8 @@
 """Lower what other applications play, then bring it back: try it with music playing.
 
 The music goes down over the fade, stays down, comes back. This process is never
-lowered, so a voice it played would stay at its level. Needs the System Audio Recording
-permission (for a terminal, granted by hand in System Settings, then restart the terminal).
+lowered, so a voice it played would stay at its level. On macOS this needs the System Audio
+Recording permission. Grant it in System Settings and restart the terminal.
 
 uv run python examples/duck.py                 # -15 dB for 5 s
 uv run python examples/duck.py --level -25 --seconds 10 --fade 500
@@ -27,7 +27,7 @@ def main() -> int:
     args = parser.parse_args()
 
     permission = rd.audio_capture_permission()
-    if permission != "granted":
+    if sys.platform == "darwin" and permission != "granted":
         print(f"System audio recording permission: {permission}", file=sys.stderr)
     ducker = rd.OutputDucker(level_db=args.level, fade_ms=args.fade)
     for cycle in range(args.cycles):

@@ -31,7 +31,7 @@ def main() -> int:
         return 0
 
     permission = rd.audio_capture_permission()
-    if permission != "granted":
+    if sys.platform == "darwin" and permission != "granted":
         print(f"System audio recording permission: {permission} — the file may be silent.")
 
     if args.app is None:

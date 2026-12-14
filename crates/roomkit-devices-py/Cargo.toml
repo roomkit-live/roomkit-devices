@@ -2,6 +2,7 @@
 name = "roomkit-devices-py"
 version = "0.3.0"
 edition = "2024"
+description = "Python bindings for RoomKit audio capture, virtual microphone output and audio ducking on macOS, Linux and Windows."
 license = "MIT"
 publish = false
 
