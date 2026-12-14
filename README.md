@@ -339,7 +339,10 @@ buffers and stream lifecycle. They leave the system camera list unchanged.
 2. Run `scripts/camera-macos.sh install`. This requests Xcode provisioning updates,
    verifies the signed bundles and copies the host to `/Applications`. Alternatively,
    with your account configured in Xcode, pass `ROOMKIT_TEAM_ID` to this command
-   to select the team without changing the project file.
+   to select the team without changing the project file. If Xcode reports that
+   your Mac is unregistered, use `scripts/camera-macos.sh install --register-device`
+   to register it with that team. A newly registered Mac counts toward the
+   team's [annual device limit](https://developer.apple.com/help/account/devices/devices-overview/).
 3. Click **Install** in RoomKit Devices. Approve the camera extension in System
    Settings if requested. Keep the app open until activation finishes. If macOS
    requires a restart, complete it before checking the device.

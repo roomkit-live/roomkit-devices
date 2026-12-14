@@ -17,6 +17,9 @@ build() {
     options=(CODE_SIGNING_ALLOWED=NO)
   else
     options=(-allowProvisioningUpdates)
+    if [[ ${2:-} == --register-device ]]; then
+      options+=(-allowProvisioningDeviceRegistration)
+    fi
     if [[ -n ${ROOMKIT_TEAM_ID:-} ]]; then
       options+=("DEVELOPMENT_TEAM=$ROOMKIT_TEAM_ID")
     fi
@@ -59,7 +62,11 @@ case "${1:-}" in
     open "$project"
     ;;
   install)
-    build signed
+    if [[ $# -gt 2 || ( $# -eq 2 && $2 != --register-device ) ]]; then
+      echo "Usage: $0 install [--register-device]" >&2
+      exit 2
+    fi
+    build signed "${2:-}"
     codesign --verify --deep --strict "$product"
     team=$(codesign -dv "$product" 2>&1 | sed -n 's/^TeamIdentifier=//p')
     plugin_team=$(codesign -dv "$plugin" 2>&1 | sed -n 's/^TeamIdentifier=//p')
