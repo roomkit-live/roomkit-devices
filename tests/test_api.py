@@ -1,8 +1,10 @@
-"""The Python surface: types, validation and lifecycle — no permission or sound needed."""
+"""The Python surface, including lifecycle checks on native audio streams."""
 
 from __future__ import annotations
 
 import asyncio
+import os
+import sys
 import threading
 import time
 from unittest.mock import Mock
@@ -10,6 +12,15 @@ from unittest.mock import Mock
 import pytest
 
 import roomkit_devices as rd
+
+# Even a tap for an absent app can prompt for consent. An unattended Mac
+# cannot dismiss that dialog. Keep exercising the tap on authorized runners.
+needs_process_tap = pytest.mark.skipif(
+    sys.platform == "darwin"
+    and bool(os.environ.get("CI"))
+    and rd.audio_capture_permission() != "granted",
+    reason="Core Audio process taps need prior consent on unattended Macs",
+)
 
 
 def test_lists_audio_processes() -> None:
@@ -60,6 +71,7 @@ def test_microphone_capture_validates_its_format_and_device() -> None:
     assert not capture.running
 
 
+@needs_process_tap
 def test_runs_and_stops_on_an_absent_app() -> None:
     # An app that is not running: the capture starts, delivers silence on its own clock, and
     # stops cleanly. (Without the permission, every capture is this one.)
@@ -85,6 +97,7 @@ def test_runs_and_stops_on_an_absent_app() -> None:
             pass
 
 
+@needs_process_tap
 def test_restarts_after_stop() -> None:
     capture = rd.AppAudioCapture(bundle_ids=["invalid.roomkit.absent"])
     capture.start()
@@ -96,6 +109,7 @@ def test_restarts_after_stop() -> None:
     capture.stop()
 
 
+@needs_process_tap
 async def test_async_frames_end_with_the_capture() -> None:
     capture = rd.AppAudioCapture(bundle_ids=["invalid.roomkit.absent"])
     capture.start()

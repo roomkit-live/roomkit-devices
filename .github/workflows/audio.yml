@@ -14,8 +14,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Install Linux audio dependencies
@@ -36,7 +36,8 @@ jobs:
         run: cargo test --locked -p roomkit-devices wasapi_loopback -- --ignored
       - name: Python API
         if: runner.os != 'Linux'
-        run: uv run --locked pytest -q
+        timeout-minutes: 3
+        run: uv run --locked pytest -v -rs -o faulthandler_timeout=30
       - name: Python API and audio isolation on a private PulseAudio server
         if: runner.os == 'Linux'
         run: |
