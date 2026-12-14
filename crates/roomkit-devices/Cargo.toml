@@ -1,6 +1,6 @@
 [package]
 name = "roomkit-devices"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 description = "Application, system and microphone audio capture, virtual microphone output and audio ducking for RoomKit on macOS, Linux and Windows."
 license = "MIT"

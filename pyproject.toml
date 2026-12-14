@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "roomkit-devices"
-version = "0.3.0"
+version = "0.4.0"
 description = "Application, system and microphone audio capture, virtual microphone output and audio ducking for RoomKit on macOS, Linux and Windows."
 readme = "README.md"
 license = "MIT"

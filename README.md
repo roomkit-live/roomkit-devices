@@ -15,37 +15,36 @@ The Rust core processes audio outside Python's GIL.
 
 ## Install
 
-### Linux and Windows
+Use Python 3.12 or later. Prebuilt wheels are available for Apple silicon Macs,
+64-bit Windows (x86-64) and x86-64 Linux with glibc 2.28 or later.
 
-Build this checkout with Python 3.12 or newer and a Rust toolchain supporting edition 2024.
-The published 0.3.0 wheel covers Apple silicon. On Linux install the PulseAudio development
-files and use a running PulseAudio server or PipeWire with its PulseAudio service.
-On Debian or Ubuntu the packages for building and running the examples are
-`libpulse-dev pkg-config pulseaudio-utils`. Windows builds use the MSVC Rust toolchain
-and the Visual Studio C++ build tools.
+```bash
+python -m pip install 'roomkit-devices==0.4.0'
+# Optional RoomKit integrations
+python -m pip install 'roomkit-devices[call,focus]==0.4.0'
+```
+
+- **Linux** needs PulseAudio or PipeWire with its PulseAudio service. Install
+  `pulseaudio-utils` on Debian or Ubuntu for the examples and virtual microphone helper.
+- **Windows** needs build 20348 or later for application and system capture.
+- **macOS** needs version 14.2 or later for application and system capture and ducking.
+
+Application and system capture work without a virtual microphone. To speak into a call,
+set up the [Linux source](#linux-source), the [Windows cable](#windows-cable) or
+the [macOS driver](#installing-the-driver).
+
+### Build from source
+
+Download the **Source code** archive from the
+[v0.4.0 release](https://github.com/roomkit-live/roomkit-devices/releases/tag/v0.4.0)
+for the scripts, examples and macOS driver. To build this checkout, use a Rust toolchain
+supporting edition 2024. On Debian or Ubuntu install `libpulse-dev pkg-config`. Windows
+builds use the MSVC Rust toolchain and the Visual Studio C++ build tools.
 
 ```bash
 python -m pip install .
-# Optional RoomKit integrations
-python -m pip install '.[call,focus]'
+python examples/record_app.py --list
 ```
-
-Use `python examples/record_app.py --list` to see the identifiers for your desktop.
-Application and system capture work without a virtual microphone. To speak into a call,
-set up the [Linux source](#linux-source) or [Windows cable](#windows-cable).
-
-### macOS
-
-On an Apple silicon Mac with Python 3.12 or later, install the prebuilt wheel from PyPI. Capturing
-an application's sound requires macOS 14.2 or later.
-
-```bash
-python -m pip install 'roomkit-devices==0.3.0'
-```
-
-RoomKit Microphone also needs the system audio driver. Download the **Source code** archive
-from the [v0.3.0 release](https://github.com/roomkit-live/roomkit-devices/releases/tag/v0.3.0)
-and follow [Installing the driver](#installing-the-driver).
 
 ## Hear an application
 
