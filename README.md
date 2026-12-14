@@ -389,9 +389,11 @@ uv run --extra video python examples/virtual_camera.py --seconds 120
 uv run --extra video python examples/virtual_camera.py --preview --seconds 120
 ```
 
-The example sends animated color bars without accessing a physical webcam.
-On macOS the footer of the built-in test card disappears while the example runs.
-A video app may mirror its own preview.
+The example sends a moving turquoise ball on a dark blue background, with a
+progress bar along the bottom. It never opens a physical webcam. If your call
+already uses **RoomKit Camera**, keep it selected. The script starts streaming
+immediately and does not wait for input. On macOS the color bars and RoomKit
+footer return when the script stops. A video app may mirror its own preview.
 
 ```python
 from collections.abc import Iterable
