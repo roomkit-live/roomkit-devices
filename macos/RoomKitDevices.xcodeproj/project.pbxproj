@@ -1,0 +1,452 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		364190A5BBF0A55572E6B741 /* RoomKitDevices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C9609A26934817D140BA8DF /* RoomKitDevices.swift */; };
+		5A2327B2693B9940117CF37C /* Frames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 598638E7C1FDD37C8438413B /* Frames.swift */; };
+		AD6E679727C9E0D763312EEC /* Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60629A985DFEB49590D6CD41 /* Camera.swift */; };
+		E77364BA1D91EA0C96D21A41 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92A8E0FDB0F07ADD3250D46D /* main.swift */; };
+		E9FAB251527484E23CD2493E /* com.roomkit.devices.camera.systemextension in Embed System Extensions */ = {isa = PBXBuildFile; fileRef = 323F7B7E98744D82D2B2F60D /* com.roomkit.devices.camera.systemextension */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		70A36D8FBC7B8CB66BAA5BD9 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 128F0791E000EFCA5304B146 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5EA461C757BAB580A42AEA17;
+			remoteInfo = RoomKitCamera;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		DF121207B1DE0A0266529A73 /* Embed System Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(SYSTEM_EXTENSIONS_FOLDER_PATH)";
+			dstSubfolderSpec = 16;
+			files = (
+				E9FAB251527484E23CD2493E /* com.roomkit.devices.camera.systemextension in Embed System Extensions */,
+			);
+			name = "Embed System Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		2DCD409A70EF9D9D84A36852 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		323F7B7E98744D82D2B2F60D /* com.roomkit.devices.camera.systemextension */ = {isa = PBXFileReference; explicitFileType = "wrapper.system-extension"; includeInIndex = 0; path = com.roomkit.devices.camera.systemextension; sourceTree = BUILT_PRODUCTS_DIR; };
+		405CDFEA519FE3B3BF3134B1 /* Host.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Host.entitlements; sourceTree = "<group>"; };
+		598638E7C1FDD37C8438413B /* Frames.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Frames.swift; sourceTree = "<group>"; };
+		60629A985DFEB49590D6CD41 /* Camera.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Camera.swift; sourceTree = "<group>"; };
+		761866232DDE20B91A8F39C6 /* Camera.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Camera.entitlements; sourceTree = "<group>"; };
+		7C9609A26934817D140BA8DF /* RoomKitDevices.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RoomKitDevices.swift; sourceTree = "<group>"; };
+		92A8E0FDB0F07ADD3250D46D /* main.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		B99AD1FA8AAA72EF12B34485 /* RoomKit Devices.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "RoomKit Devices.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		3B49A397FF64238D371AD60E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		44E84CAD2666A35552C313B5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		23EB8BBD97C0255F20A0988B = {
+			isa = PBXGroup;
+			children = (
+				DC91125CC4CF5CB4C240050A /* Products */,
+				7EA74AC8421D06E61AF5DC68 /* Host */,
+				3C58BC9100D2A3E3827B7F9E /* CameraExtension */,
+			);
+			sourceTree = "<group>";
+		};
+		3C58BC9100D2A3E3827B7F9E /* CameraExtension */ = {
+			isa = PBXGroup;
+			children = (
+				761866232DDE20B91A8F39C6 /* Camera.entitlements */,
+				60629A985DFEB49590D6CD41 /* Camera.swift */,
+				598638E7C1FDD37C8438413B /* Frames.swift */,
+				2DCD409A70EF9D9D84A36852 /* Info.plist */,
+				92A8E0FDB0F07ADD3250D46D /* main.swift */,
+			);
+			name = CameraExtension;
+			path = CameraExtension;
+			sourceTree = "<group>";
+		};
+		7EA74AC8421D06E61AF5DC68 /* Host */ = {
+			isa = PBXGroup;
+			children = (
+				405CDFEA519FE3B3BF3134B1 /* Host.entitlements */,
+				7C9609A26934817D140BA8DF /* RoomKitDevices.swift */,
+			);
+			name = Host;
+			path = Host;
+			sourceTree = "<group>";
+		};
+		DC91125CC4CF5CB4C240050A /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B99AD1FA8AAA72EF12B34485 /* RoomKit Devices.app */,
+				323F7B7E98744D82D2B2F60D /* com.roomkit.devices.camera.systemextension */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		5EA461C757BAB580A42AEA17 /* RoomKitCamera */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DA710F71C1F9971BCC73DF86 /* Build configuration list for PBXNativeTarget "RoomKitCamera" */;
+			buildPhases = (
+				7ACA8508F9CE62947ACA6CD3 /* Sources */,
+				3B49A397FF64238D371AD60E /* Frameworks */,
+				404AC47BCFA8FC980B1CC9BA /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RoomKitCamera;
+			productName = com.roomkit.devices.camera;
+			productReference = 323F7B7E98744D82D2B2F60D /* com.roomkit.devices.camera.systemextension */;
+			productType = "com.apple.product-type.system-extension";
+		};
+		B3181DDE8FED72B4FC48E760 /* RoomKitDevices */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D0E1E91B466EA55C2FE8649D /* Build configuration list for PBXNativeTarget "RoomKitDevices" */;
+			buildPhases = (
+				B72254ADF848D3989F746504 /* Sources */,
+				44E84CAD2666A35552C313B5 /* Frameworks */,
+				49A06E8F55CD1707FA5C9450 /* Resources */,
+				DF121207B1DE0A0266529A73 /* Embed System Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0530D74B74EE6552FD5217DE /* PBXTargetDependency */,
+			);
+			name = RoomKitDevices;
+			productName = "RoomKit Devices";
+			productReference = B99AD1FA8AAA72EF12B34485 /* RoomKit Devices.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		128F0791E000EFCA5304B146 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = 60C06E1C1651F404F4ADE905 /* Build configuration list for PBXProject "RoomKitDevices" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 23EB8BBD97C0255F20A0988B;
+			minimizedProjectReferenceProxies = 0;
+			productRefGroup = DC91125CC4CF5CB4C240050A /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				B3181DDE8FED72B4FC48E760 /* RoomKitDevices */,
+				5EA461C757BAB580A42AEA17 /* RoomKitCamera */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		404AC47BCFA8FC980B1CC9BA /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		49A06E8F55CD1707FA5C9450 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7ACA8508F9CE62947ACA6CD3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AD6E679727C9E0D763312EEC /* Camera.swift in Sources */,
+				5A2327B2693B9940117CF37C /* Frames.swift in Sources */,
+				E77364BA1D91EA0C96D21A41 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B72254ADF848D3989F746504 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				364190A5BBF0A55572E6B741 /* RoomKitDevices.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0530D74B74EE6552FD5217DE /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = RoomKitCamera;
+			target = 5EA461C757BAB580A42AEA17 /* RoomKitCamera */;
+			targetProxy = 70A36D8FBC7B8CB66BAA5BD9 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		4D5855DF3EE0D672BCD70DD4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = CameraExtension/Camera.entitlements;
+				INFOPLIST_FILE = CameraExtension/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.roomkit.devices.camera;
+				PRODUCT_MODULE_NAME = RoomKitCamera;
+				PRODUCT_NAME = "$(PRODUCT_BUNDLE_IDENTIFIER)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		68ABC0DD828B9E68F34012CA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Host/Host.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.roomkit.devices;
+				PRODUCT_NAME = "RoomKit Devices";
+			};
+			name = Release;
+		};
+		72720F7C008F25ED91AADB84 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = CameraExtension/Camera.entitlements;
+				INFOPLIST_FILE = CameraExtension/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.roomkit.devices.camera;
+				PRODUCT_MODULE_NAME = RoomKitCamera;
+				PRODUCT_NAME = "$(PRODUCT_BUNDLE_IDENTIFIER)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		A00BAD7F4B15A500A5033EF6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Host/Host.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.roomkit.devices;
+				PRODUCT_NAME = "RoomKit Devices";
+			};
+			name = Debug;
+		};
+		A5DAE29EEDD8CED989C1B188 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 12.3;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		E9844F531CE0C933F5239F43 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 12.3;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		60C06E1C1651F404F4ADE905 /* Build configuration list for PBXProject "RoomKitDevices" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A5DAE29EEDD8CED989C1B188 /* Debug */,
+				E9844F531CE0C933F5239F43 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D0E1E91B466EA55C2FE8649D /* Build configuration list for PBXNativeTarget "RoomKitDevices" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				68ABC0DD828B9E68F34012CA /* Release */,
+				A00BAD7F4B15A500A5033EF6 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DA710F71C1F9971BCC73DF86 /* Build configuration list for PBXNativeTarget "RoomKitCamera" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				72720F7C008F25ED91AADB84 /* Release */,
+				4D5855DF3EE0D672BCD70DD4 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 128F0791E000EFCA5304B146 /* Project object */;
+}

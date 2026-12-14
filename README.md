@@ -11,6 +11,7 @@ The Rust core processes audio outside Python's GIL.
 | Local microphone | Core Audio | PulseAudio / PipeWire-Pulse | WASAPI |
 | Virtual microphone and passthrough | RoomKit AudioServerPlugIn | RoomKit source and feed | Installed virtual audio cable |
 | Lower other apps | Muted process tap (14.2+) | Stream volumes | Session volumes |
+| [RoomKit Camera](#roomkit-camera-on-macos) (native prototype) | Core Media I/O extension, built-in test pattern | Planned | Planned |
 | [Virtual camera output](#send-roomkit-video-to-a-virtual-camera) (Python preview) | OBS Virtual Camera | v4l2loopback | OBS Virtual Camera or Unity Capture |
 
 ## Install
@@ -308,6 +309,52 @@ stays lowered after a crash. Without the permission, `lower` raises `PermissionE
 changing anything, and the session goes on at the others' own level (`focus.error` says why).
 Leave the focus out of a session that joins a call: lowering the others would lower the call.
 
+## RoomKit Camera on macOS
+
+The native camera prototype lives in this checkout. A signed **RoomKit Devices.app**
+activates a Core Media I/O extension on macOS 12.3 or later. Its first stream is a
+1280 × 720 test pattern with a moving white bar at 30 fps. The extension generates
+the frames itself, without OBS, Python, a webcam or a microphone. Release 0.4.0
+covers audio. The native camera does not yet accept external frames.
+
+### Validate the build locally
+
+With Xcode installed, run the following commands from the repository root.
+
+```bash
+scripts/camera-macos.sh build
+scripts/camera-macos.sh test
+open target/camera/test-frame.png
+```
+
+These steps check the embedded extension, device properties, timestamps, pixel
+buffers and stream lifecycle. They leave the system camera list unchanged.
+
+### Activate and check in Zoom
+
+1. Run `scripts/camera-macos.sh project` and select the same Apple Developer team
+   under **Signing & Capabilities** for both `RoomKitDevices` and `RoomKitCamera`.
+   Keep automatic signing enabled. The host needs the System Extension capability,
+   and both targets share the same App Group.
+2. Run `scripts/camera-macos.sh install`. This requests Xcode provisioning updates,
+   verifies the signed bundles and copies the host to `/Applications`. Alternatively,
+   with your account configured in Xcode, pass `ROOMKIT_TEAM_ID` to this command
+   to select the team without changing the project file.
+3. Click **Install** in RoomKit Devices. Approve the camera extension in System
+   Settings if requested. Keep the app open until activation finishes. If macOS
+   requires a restart, complete it before checking the device.
+4. Run `scripts/camera-macos.sh status` to check discovery. Run
+   `scripts/camera-macos.sh verify` to check for moving frames. The verifier may
+   request camera access. It opens only the RoomKit device by its stable ID and
+   discards frames after checking them.
+5. Reopen Zoom, select **RoomKit Camera** in the video settings and look for
+   the moving bar and RoomKit label. No example script needs to stay running.
+
+For removal, run `scripts/camera-macos.sh uninstall`, click **Remove** and wait
+for confirmation before moving RoomKit Devices.app to the Trash. The microphone
+driver is independent. See Apple's [camera extension guide](https://developer.apple.com/documentation/coremediaio/creating-a-camera-extension-with-core-media-i-o)
+and [distribution requirements](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases/).
+
 ## Send RoomKit video to a virtual camera
 
 This Python preview is available from this checkout. Release 0.4.0 covers audio.
@@ -319,9 +366,9 @@ Window sharing leaves the camera picker unchanged.
 uv run --extra video python examples/virtual_camera.py --preview --seconds 120
 ```
 
-To select the output as a webcam, install a virtual device supported by
-[pyvirtualcam](https://github.com/letmaik/pyvirtualcam#installation). This branch
-does not install a RoomKit camera driver. On macOS, install OBS Studio 30 or later,
+To select the Python output as a webcam, install a virtual device supported by
+[pyvirtualcam](https://github.com/letmaik/pyvirtualcam#installation). The Python
+adapter is separate from the native prototype. On macOS, install OBS Studio 30 or later,
 start its virtual camera once, approve the extension in System Settings, then stop
 the virtual camera and quit OBS. Use OBS Virtual Camera or Unity Capture on Windows,
 or a dedicated v4l2loopback device on Linux. Close other writers before running the demo.
@@ -399,15 +446,15 @@ python/roomkit_devices/      Python package, asyncio helper and stubs
   call.py                    the RoomKit call audio backend
   focus.py                   the RoomKit ducking provider
   video.py                   optional Python output for RoomKit video frames
+macos/                       Swift camera extension, activation app and native tests
+scripts/camera-macos.sh      build, activate and check the native camera
 scripts/driver.sh            build, install, uninstall the macOS driver
 scripts/microphone-linux.sh  install and remove the Linux virtual microphone
 ```
 
 ## Next
 
-1. **Virtual camera (macOS)** — a CoreMediaIO Camera Extension fed through its sink stream,
-   activated by a small signed helper app ("RoomKit Devices.app") that also installs the
-   audio driver. Needs an Apple Developer ID.
+1. Feed RoomKit Camera through a Core Media I/O sink stream from Rust and Python.
 2. Native Rust camera output for Linux and Windows.
 
 ## Known gaps
@@ -419,7 +466,7 @@ scripts/microphone-linux.sh  install and remove the Linux virtual microphone
   (`passthrough_underflows`); the cushion could adapt to the bursts it sees.
 - No playback timestamps yet: an AEC that wants the assistant's voice as its reference
   would need when each written sample reaches the microphone.
-- The driver is built for Apple silicon (arm64) only; an Intel build is a second target.
+- The macOS audio driver is built for Apple silicon (arm64) only.
 - The tap's format is read once: switching the output device to another rate during a
   capture is not followed yet (listen to `kAudioTapPropertyFormat`, rebuild the converter).
 - Process names come from `proc_name`, which macOS refuses for other users' processes (some

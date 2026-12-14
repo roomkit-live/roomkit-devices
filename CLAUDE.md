@@ -17,11 +17,16 @@ ROOMKIT_DEVICES_LIVE=1 uv run pytest -q         # + real audio (needs the permis
 uv run ruff check . && uv run ruff format --check .
 uv run mypy python tests examples               # strict
 scripts/driver.sh build|install|uninstall       # the audio driver (install: admin, restarts coreaudiod)
+scripts/camera-macos.sh build                  # unsigned app and camera extension
+scripts/camera-macos.sh test                   # in-process test, no system changes
 cargo run --example mic_loopback                # RoomKit Microphone end to end (driver installed)
 ```
 
 ## Layout
 
+- `macos/` — the native RoomKit Camera extension, host app and tests. The extension
+  publishes its own test card. Keep the device and stream UUIDs stable across builds.
+  The Python virtual camera adapter uses a separate output path.
 - `crates/roomkit-devices` — the library, usable from Rust (luge-desktop) without Python.
   `capture.rs` / `microphone.rs` public APIs · `convert.rs` mix → resample (rubato `Fft`,
   fixed output) → frames, timestamps, `flush` · `queue.rs` bounded queue, drops the oldest ·

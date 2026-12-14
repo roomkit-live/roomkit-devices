@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The native macOS RoomKit Camera prototype includes a Core Media I/O extension, a host app for activation and removal, and a 720p test pattern. The new `scripts/camera-macos.sh` checks the build locally and can verify the signed, installed camera.
 - The optional Python `video` extra sends raw RoomKit video frames to an existing virtual camera through pyvirtualcam. The example sends color bars without opening a webcam.
 
 ## 0.4.0
