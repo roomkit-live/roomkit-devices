@@ -49,7 +49,7 @@ $fixtures = New-Item -ItemType Directory -Force -Path "target\msi-tests"
 $older = Join-Path $fixtures.FullName "older.msi"
 $rebuilt = Join-Path $fixtures.FullName "rebuilt.msi"
 $obj = Join-Path $fixtures.FullName "older.wixobj"
-& "$wix\candle.exe" -nologo -arch x64 -dVersion=0.5.0 "-dCameraId=$id" -out $obj packaging\windows\Camera.wxs
+& "$wix\candle.exe" -nologo -arch x64 "-dVersion=0.5.0" "-dCameraId=$id" -out $obj packaging\windows\Camera.wxs
 if ($LASTEXITCODE) { throw "Could not compile MSI fixture." }
 & "$wix\light.exe" -nologo -ext WixUIExtension -cultures:en-us -out $older $obj
 if ($LASTEXITCODE) { throw "Could not link MSI fixture." }
