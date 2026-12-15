@@ -191,8 +191,9 @@ public:
         return STATUS_NOT_FOUND;
     }
     STDMETHODIMP_(void) GetHWLatency(KSRTAUDIO_HWLATENCY *latency) override {
+        // Both DMA buffers are directly accessible. The 10 ms offset is
+        // between the two endpoints, not a hardware FIFO on the capture pin.
         *latency = {};
-        if (side == WaveBuffers::Microphone) latency->FifoSize = AudioBridge::Delay * sizeof(SHORT);
     }
     STDMETHODIMP_(NTSTATUS) GetPositionRegister(KSRTAUDIO_HWREGISTER *) override {
         return STATUS_NOT_SUPPORTED;

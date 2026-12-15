@@ -80,13 +80,16 @@ pub(crate) struct Cable {
     input: String,
 }
 
-fn cable_names() -> (String, String) {
-    (
-        std::env::var("ROOMKIT_MICROPHONE_NAME")
-            .unwrap_or_else(|_| "CABLE Output (VB-Audio Virtual Cable)".into()),
-        std::env::var("ROOMKIT_FEED_NAME")
-            .unwrap_or_else(|_| "CABLE Input (VB-Audio Virtual Cable)".into()),
-    )
+const CABLE_MIC: &str = "CABLE Output (VB-Audio Virtual Cable)";
+const CABLE_FEED: &str = "CABLE Input (VB-Audio Virtual Cable)";
+const NATIVE_ADAPTER: &str = "RoomKit Audio";
+
+fn native(device: &Device) -> bool {
+    // The driver exposes exactly one pin per direction. Windows localizes
+    // the speaker name, while the adapter name comes from RoomKitAudio.inf.
+    device
+        .get_interface_friendlyname()
+        .is_ok_and(|name| name == NATIVE_ADAPTER)
 }
 
 impl Session {
@@ -114,7 +117,7 @@ impl Session {
             .get_default_device(Direction::Capture)
             .and_then(|d| d.get_id())
             .ok();
-        let (mic, _) = cable_names();
+        let mic = std::env::var("ROOMKIT_MICROPHONE_NAME").unwrap_or_else(|_| CABLE_MIC.into());
         let devices = self.devices.get_device_collection(Direction::Capture)?;
         let mut inputs = Vec::new();
         for device in (&devices).into_iter().flatten() {
@@ -125,7 +128,7 @@ impl Session {
             ) else {
                 continue;
             };
-            if name == mic {
+            if name == mic || native(&device) {
                 continue;
             }
             inputs.push(InputDevice {
@@ -139,27 +142,44 @@ impl Session {
         Ok(inputs)
     }
 
-    fn named_device(&self, direction: Direction, name: &str) -> Result<Option<Device>> {
+    fn cable_endpoint(&self, direction: Direction, name: Option<&str>) -> Result<Option<Device>> {
         let devices = self.devices.get_device_collection(direction)?;
-        let mut matches = (&devices)
-            .into_iter()
-            .flatten()
-            .filter(|d| d.get_friendlyname().is_ok_and(|n| n == name));
+        let mut matches = (&devices).into_iter().flatten().filter(|d| match name {
+            Some(name) => d.get_friendlyname().is_ok_and(|n| n == name),
+            None => native(d),
+        });
         let device = matches.next();
         if matches.next().is_some() {
             return Err(Error::InvalidConfig(format!(
-                "ambiguous virtual cable endpoint {name}"
+                "ambiguous virtual cable endpoint {}",
+                name.unwrap_or(NATIVE_ADAPTER)
             )));
         }
         Ok(device)
     }
 
     pub(crate) fn cable(&mut self) -> Result<Option<Cable>> {
-        let (mic, feed) = cable_names();
-        let Some(input) = self.named_device(Direction::Capture, &mic)? else {
+        let mic = std::env::var("ROOMKIT_MICROPHONE_NAME").ok();
+        let feed = std::env::var("ROOMKIT_FEED_NAME").ok();
+        // An explicit selection wins, including a partial override of the
+        // legacy cable. Never join half a native pair to another device.
+        if mic.is_none()
+            && feed.is_none()
+            && let Some(pair) = self.pair(None, None)?
+        {
+            return Ok(Some(pair));
+        }
+        self.pair(
+            Some(mic.as_deref().unwrap_or(CABLE_MIC)),
+            Some(feed.as_deref().unwrap_or(CABLE_FEED)),
+        )
+    }
+
+    fn pair(&self, mic: Option<&str>, feed: Option<&str>) -> Result<Option<Cable>> {
+        let Some(input) = self.cable_endpoint(Direction::Capture, mic)? else {
             return Ok(None);
         };
-        let Some(output) = self.named_device(Direction::Render, &feed)? else {
+        let Some(output) = self.cable_endpoint(Direction::Render, feed)? else {
             return Ok(None);
         };
         Ok(Some(Cable {
@@ -391,14 +411,21 @@ pub(crate) struct Player {
 impl Player {
     pub(crate) fn play(&mut self, rt: &mut RtState) -> Result<()> {
         let mut samples = [0.0; RATE as usize / 100];
-        let count = (self.client.get_available_space_in_frames()? as usize).min(samples.len());
-        if count > 0 {
+        // A Windows timer tick can exceed 10 ms. Refill all available space
+        // on each wakeup, keeping the mixer callbacks at most 10 ms long.
+        let mut remaining = self.client.get_available_space_in_frames()? as usize;
+        if remaining == 0 {
+            return Ok(());
+        }
+        self.bytes.clear();
+        while remaining > 0 {
+            let count = remaining.min(samples.len());
             rt.render(&mut samples[..count]);
-            self.bytes.clear();
             self.bytes
                 .extend(samples[..count].iter().flat_map(|s| s.to_le_bytes()));
-            self.render.write_to_device(&self.bytes, None)?;
+            remaining -= count;
         }
+        self.render.write_to_device(&self.bytes, None)?;
         Ok(())
     }
 }
@@ -432,6 +459,34 @@ impl Volume {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wasapi::Role;
+    use windows::Win32::Foundation::ERROR_NOT_FOUND;
+
+    #[test]
+    #[ignore = "needs the native Windows driver and no cable name overrides"]
+    fn native_microphone_endpoints() -> Result<()> {
+        let mut session = Session::connect()?;
+        let cable = session.cable()?.expect("virtual microphone pair");
+        assert!(native(&session.devices.get_device(&cable.input)?));
+        assert!(native(&session.devices.get_device(&cable.feed)?));
+        assert_ne!(cable.input, cable.feed);
+        assert!(session.inputs()?.iter().all(|d| d.uid != cable.input));
+        // A machine without speakers may have no default output. It must
+        // never route system sounds or call playback to the microphone.
+        for direction in [Direction::Render, Direction::Capture] {
+            for role in [Role::Console, Role::Multimedia, Role::Communications] {
+                match session.devices.get_default_device_for_role(direction, role) {
+                    Ok(device) => assert!(
+                        !native(&device),
+                        "RoomKit is default for {direction} {role}"
+                    ),
+                    Err(WasapiError::Windows(e)) if e.code() == ERROR_NOT_FOUND.to_hresult() => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
+        }
+        Ok(())
+    }
 
     // The private recorder can target this silent test process directly, even
     // without speakers. The public selector always excludes the caller.

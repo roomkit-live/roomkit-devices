@@ -48,6 +48,14 @@ pub fn check(samples: &[f32], hz: usize) -> Result<usize, &'static str> {
         .count();
     // Expect 25 blocks. Allow the two partial edges and a few scheduling gaps.
     if !(19..=26).contains(&hits) {
+        let peak = samples.iter().fold(0_f32, |p, x| p.max(x.abs()));
+        let active = samples
+            .as_chunks::<BLOCK>()
+            .0
+            .iter()
+            .filter(|&b| rms(b) > 0.005)
+            .count();
+        eprintln!("{hz} Hz: {hits} matching blocks, {active} active blocks, peak {peak:.4}");
         return Err("wrong frequency, duration or too many dropouts");
     }
     Ok(hits * 20)

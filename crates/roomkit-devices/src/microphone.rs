@@ -2,8 +2,9 @@
 //!
 //! On macOS it comes from the RoomKit audio driver (`crates/roomkit-audio-driver`), installed
 //! once with admin rights. What this library plays into the driver's hidden feed comes out of
-//! the microphone. Linux uses a dedicated sink and remapped source, Windows an
-//! installed virtual cable. With nothing playing, the microphone is silent.
+//! the microphone. Linux uses a dedicated sink and remapped source. Windows uses
+//! the RoomKit Audio driver or an installed virtual cable. With nothing playing,
+//! the microphone is silent.
 //!
 //! A computer is one participant in a call: with a passthrough, the person's real microphone
 //! is relayed into RoomKit Microphone too, so the call hears them and their assistant.

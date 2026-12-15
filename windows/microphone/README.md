@@ -1,14 +1,16 @@
 # Native Windows microphone prototype
 
-This Windows 11 x64 PortCls driver targets two WaveRT endpoints for 0.6.0.
-RoomKit sends audio to the **RoomKit Microphone Feed** playback device. A
-call records from **RoomKit Microphone**. Both endpoints share one clock.
+This Windows 11 x64 PortCls driver exposes two WaveRT endpoints on the
+**RoomKit Audio** adapter. RoomKit plays to the feed and the call records
+from **RoomKit Microphone (RoomKit Audio)**. Windows can display the feed
+as **Speakers (RoomKit Audio)** or a localized name such as **Haut-parleurs
+(RoomKit Audio)**. Both endpoints share one clock.
 
-The build produces an **unsigned development package**. The stream engine
-has passed synthetic tests and the package has passed WDK checks. Loading
-the driver and recording from it in a call still require validation on an
-isolated test system. Keep using the [Windows cable](../../README.md#windows-cable)
-for current calls. The camera MSI does not install audio components.
+The build produces an **unsigned development package** for the 0.6.0
+milestone. A test-signed build passed WASAPI loopback on Windows 11 x64.
+Chrome showed the synthesized speech level in Google Meet. For released
+versions use a [Windows cable](../../README.md#windows-cable). The camera
+MSI does not install audio components.
 
 ## Build and validate
 
@@ -35,6 +37,13 @@ Neither command registers a device or changes Windows security settings.
 
 ## Audio path
 
+- The library detects the pair by adapter name and direction. It excludes
+  the virtual microphone from passthrough inputs. Unset `ROOMKIT_FEED_NAME`
+  and `ROOMKIT_MICROPHONE_NAME` for automatic detection.
+- The INF sets the shared-mode format to 48 kHz mono PCM16. It excludes
+  both endpoints from [default device selection](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/pkey-audiodevice-neversetasdefaultendpoint)
+  for all audio roles. Even on a PC with no speakers, the feed should
+  receive only audio that apps explicitly route to it.
 - `Driver.cpp` registers a WaveRT filter and a topology filter for each
   direction. The reference strings and terminal pin GUIDs correspond to
   the interfaces and names in `RoomKitAudio.inf`. The hardware ID is
@@ -50,11 +59,13 @@ Neither command registers a device or changes Windows security settings.
   (10 ms). A missing, overwritten or already consumed sample yields silence.
   Both sides reset the delay line when a stream enters or leaves RUN.
 
-## Next validation on an isolated Windows test machine
+## Validate on an isolated Windows test machine
 
 1. Use a development package signed for the test environment. Take a
-   snapshot before creating the root device. Verify both endpoint names,
-   data flow directions, format negotiation and unchanged default devices.
+   snapshot before creating the root device. With no cable overrides,
+   run `cargo test --locked -p roomkit-devices --lib native_microphone_endpoints -- --ignored`.
+   This checks discovery, passthrough exclusion and the default devices for
+   console, multimedia and communications. A missing default is valid.
 2. Build the standalone probe on the build host with
    `cargo build --locked --release -p roomkit-devices --example mic_loopback`.
    Copy `target\release\examples\mic_loopback.exe` to the test machine
@@ -64,10 +75,11 @@ Neither command registers a device or changes Windows security settings.
    WASAPI. Each pass checks initial silence, tone duration and silence
    after closing the writer. The second pass reopens both streams.
    Audio stays in memory. The probe refuses missing or ambiguous devices.
-3. After a passing probe, check sleep and resume. Set `ROOMKIT_FEED_NAME`
-   and `ROOMKIT_MICROPHONE_NAME` to the exact names printed by the probe
-   in a shell on the test machine. Run `python examples/speak.py --tone 3`
-   while monitoring **RoomKit Microphone** in the browser call.
-4. Check upgrade and removal. Complete the
-   [Microsoft driver signing process](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-reqs)
-   before distributing the driver. Keep explicit cable configurations working.
+3. In the browser's call preview, select **RoomKit Microphone (RoomKit Audio)**.
+   Run `uv run --locked python examples/speak.py --tone 3` and check that
+   the meter rises during playback and falls afterwards. When using a remote
+   desktop, leave audio playback on the remote PC and disable microphone
+   redirection if the local devices replace the remote endpoints.
+4. Before release, verify sleep and resume, upgrades, removal and compatibility
+   with explicit cable configurations. Complete the
+   [Microsoft driver signing process](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-reqs).

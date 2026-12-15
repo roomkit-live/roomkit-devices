@@ -10,7 +10,7 @@ The Rust core processes audio outside Python's GIL.
 |---|---|---|---|
 | Application and system output | Core Audio process tap (14.2+) | PulseAudio / PipeWire-Pulse stream monitors | WASAPI process loopback (build 20348+) |
 | Local microphone | Core Audio | PulseAudio / PipeWire-Pulse | WASAPI |
-| Virtual microphone and passthrough | RoomKit AudioServerPlugIn | RoomKit source and feed | Installed virtual audio cable |
+| Virtual microphone and passthrough | RoomKit AudioServerPlugIn | RoomKit source and feed | [Virtual cable](#windows-cable) · [native driver in development](#native-windows-microphone) |
 | Lower other apps | Muted process tap (14.2+) | Stream volumes | Session volumes |
 | [RoomKit Camera](#send-roomkit-video-to-a-virtual-camera) | Core Media I/O extension (12.3+) | v4l2loopback | Media Foundation, Windows 11 x64 |
 
@@ -200,8 +200,8 @@ Run `scripts/microphone-linux.sh uninstall` to remove both devices.
 
 ### Windows cable
 
-Use a dedicated virtual audio cable. The Windows backend connects to existing endpoints.
-The default names match [VB-CABLE](https://vb-audio.com/Cable/). RoomKit plays to
+For **0.5.0**, install a dedicated virtual audio cable. The default names
+match [VB-CABLE](https://vb-audio.com/Cable/). RoomKit plays to
 `CABLE Input (VB-Audio Virtual Cable)` and the call records from
 `CABLE Output (VB-Audio Virtual Cable)`. For another cable or renamed endpoints,
 set both exact Windows friendly names before starting the app.
@@ -212,15 +212,27 @@ $env:ROOMKIT_MICROPHONE_NAME = "RoomKit Microphone"
 python examples/speak.py --tone 3
 ```
 
-The feed must be the playback end of the cable and the microphone its recording end.
-RoomKit checks both endpoints and never falls back to the default speakers.
+Replace both example names with the actual names of your cable. The feed
+is the playback end and the microphone is the recording end. RoomKit checks
+both endpoints and never falls back to the default speakers.
 
-The [native Windows microphone prototype](windows/microphone/README.md) for
-0.6.0 builds an unsigned WaveRT driver package for Windows 11 x64. The
-stream tests and WDK checks run in CI. The Windows `mic_loopback` example
-tests the native pair with two synthetic tones on a dedicated test machine.
-On-device validation and signing are pending. Continue using a virtual
-cable for calls. The camera MSI only installs the camera.
+### Native Windows microphone
+
+The [Windows 11 x64 WaveRT driver](windows/microphone/README.md) is in
+development for 0.6.0. On a test PC, the driver passed a two-tone WASAPI
+loopback test and Google Meet in Chrome showed the level of a synthesized
+voice. The build produces an unsigned package. Microsoft signing and a
+public installer are pending. The Windows camera MSI installs only the camera.
+
+With the development build and driver installed, select **RoomKit Microphone
+(RoomKit Audio)** in the call. RoomKit finds both devices by their adapter
+name, even when Windows translates the playback name. The driver keeps both
+devices out of the system defaults. Anything an app explicitly plays to the
+RoomKit output reaches the microphone.
+
+Setting either cable variable above takes priority over auto-detection.
+An omitted name keeps its VB-CABLE default. With neither variable set,
+RoomKit looks for the complete native pair first, then the VB-CABLE pair.
 
 ### Installing the driver
 

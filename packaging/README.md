@@ -57,8 +57,10 @@ Close apps using the camera. If you previously registered it with
 `scripts/camera-windows.ps1`, use that script's `uninstall` action first.
 Run the MSI as an administrator. Start a sender and select **RoomKit Camera**.
 Use **Settings → Apps → Installed apps → RoomKit Camera** to repair or remove
-the camera. The MSI installs the Media Foundation source. The microphone
-still needs a [virtual cable](../README.md#windows-cable).
+the camera. The MSI installs the Media Foundation source. Use a
+[virtual cable](../README.md#windows-cable) for microphone output in 0.5.0.
+The [native microphone driver](../windows/microphone/README.md) is a
+separate development build.
 
 Build on Windows with Visual Studio C++ Build Tools and a Windows 11 SDK.
 The helper downloads WiX 3.14.1 into the workspace and verifies its SHA-256.

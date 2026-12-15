@@ -84,7 +84,13 @@ HKR,,FriendlyName,,%Mic%
 
 [Endpoint]
 HKR,EP\0,%Association%,,"{00000000-0000-0000-0000-000000000000}"
+; Require explicit selection for both flows and all three audio roles.
+; Never route system audio or call playback into the virtual microphone.
+HKR,EP\0,%NeverDefault%,0x00010001,0x00000307
 HKR,EP\0,%EventDriven%,0x00010001,1
+; VT_BLOB + WAVEFORMATEXTENSIBLE, 48 kHz mono signed PCM16, front center.
+; Set the default mix format explicitly for shared-mode WASAPI clients.
+HKR,EP\0,%OemFormat%,0x00000001,41,00,00,00,28,00,00,00,FE,FF,01,00,80,BB,00,00,00,77,01,00,02,00,10,00,16,00,10,00,04,00,00,00,01,00,00,00,00,00,10,00,80,00,00,AA,00,38,9B,71
 
 [Strings]
 Provider="RoomKit"
@@ -98,4 +104,6 @@ RealtimeClass="{EB115FFC-10C8-4964-831D-6DCB02E6F23F}"
 TopologyClass="{DDA54A40-1E4C-11D1-A050-405705C10000}"
 Proxy="{17CCA71B-ECD7-11D0-B908-00A0C9223196}"
 Association="{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},2"
+NeverDefault="{F3E80BEF-1723-4FF2-BCC4-7F83DC5E46D4},3"
 EventDriven="{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},7"
+OemFormat="{E4870E26-3CC5-4CD2-BA46-CA0A9A70ED04},3"

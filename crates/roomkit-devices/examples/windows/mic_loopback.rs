@@ -33,7 +33,11 @@ fn endpoint(devices: &DeviceEnumerator, direction: Direction, expected: &str) ->
             continue;
         }
         let name = device.get_friendlyname()?;
-        if name != expected && name != format!("{expected} ({adapter})") {
+        // Windows can localize a speaker pin (e.g. "Haut-parleurs").
+        // Only accept it on the dedicated RoomKit render adapter.
+        let speaker =
+            expected == FEED && adapter == "RoomKit Audio" && name.ends_with(" (RoomKit Audio)");
+        if !speaker && name != expected && name != format!("{expected} ({adapter})") {
             return Err(
                 format!("unexpected RoomKit endpoint name {name:?}, expected {expected}").into(),
             );
@@ -82,6 +86,11 @@ fn measure(input: &Device, hz: usize) -> Result<()> {
             sent = true;
         }
         if !closed && samples.len() >= RATE {
+            println!(
+                "At 1 second: {:?} queued, {} underruns",
+                writer.queued(),
+                writer.underruns()
+            );
             writer.close();
             closed = true;
         }

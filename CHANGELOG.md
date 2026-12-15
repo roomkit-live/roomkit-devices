@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Added a Windows 11 x64 WaveRT virtual microphone for development and testing. The Windows MSI still covers the camera only.
+- Windows detects the native RoomKit Audio pair even with localized endpoint names. Explicit cable settings take priority and VB-CABLE remains supported.
+- Fixed gaps in Windows microphone playback when the audio worker wakes more than 10 ms apart. The native driver also keeps its endpoints out of the system defaults.
+
 ## 0.5.0
 
 - Rust and Python now publish RoomKit video frames through a shared native virtual camera API. The output is 1280 × 720 with aspect-preserving scaling for RGB24, BGR24, I420 and NV12 inputs.

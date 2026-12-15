@@ -146,6 +146,12 @@ def test_without_the_driver_no_app_can_record_from_it() -> None:
 def test_its_name_is_read_from_the_device() -> None:
     expected = "RoomKit Microphone"
     if sys.platform == "win32":
+        if "ROOMKIT_MICROPHONE_NAME" not in os.environ and "ROOMKIT_FEED_NAME" not in os.environ:
+            assert rd.virtual_microphone_name() in {
+                "RoomKit Microphone (RoomKit Audio)",
+                "CABLE Output (VB-Audio Virtual Cable)",
+            }
+            return
         expected = os.getenv("ROOMKIT_MICROPHONE_NAME", "CABLE Output (VB-Audio Virtual Cable)")
     assert rd.virtual_microphone_name() == expected
 
