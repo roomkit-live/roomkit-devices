@@ -6,8 +6,8 @@ from **RoomKit Microphone (RoomKit Audio)**. Windows can display the feed
 as **Speakers (RoomKit Audio)** or a localized name such as **Haut-parleurs
 (RoomKit Audio)**. Both endpoints share one clock.
 
-The build produces an **unsigned development package** for the 0.6.0
-milestone. A test-signed build passed WASAPI loopback on Windows 11 x64.
+The build produces an **unsigned development package**. The 0.6.0 release
+includes the driver source only. A test-signed build passed WASAPI loopback on Windows 11 x64.
 Chrome showed the synthesized speech level in Google Meet. For released
 versions use a [Windows cable](../../README.md#windows-cable). The camera
 MSI does not install audio components.

@@ -20,11 +20,11 @@ Use Python 3.12 or later. Prebuilt wheels are available for Apple silicon Macs,
 64-bit Windows (x86-64) and x86-64 Linux with glibc 2.28 or later.
 
 ```bash
-python -m pip install 'roomkit-devices==0.5.0'
+python -m pip install 'roomkit-devices==0.6.0'
 # Optional RoomKit integrations
-python -m pip install 'roomkit-devices[call,focus]==0.5.0'
+python -m pip install 'roomkit-devices[call,focus]==0.6.0'
 # RoomKit video frames and the virtual camera example
-python -m pip install 'roomkit-devices[video]==0.5.0'
+python -m pip install 'roomkit-devices[video]==0.6.0'
 ```
 
 - **Linux** needs PulseAudio or PipeWire with its PulseAudio service. Install
@@ -32,21 +32,23 @@ python -m pip install 'roomkit-devices[video]==0.5.0'
 - **Windows** needs build 20348 or later for application and system capture.
 - **macOS** needs version 14.2 or later for application and system capture and ducking.
 
-Application and system capture work without a virtual microphone. To speak into a call,
-set up the [Linux source](#linux-source), the [Windows cable](#windows-cable) or
-the [macOS driver](#installing-the-driver).
-For video, follow the [RoomKit Camera setup](#send-roomkit-video-to-a-virtual-camera).
-The Python wheel provides the video sender. The camera also needs a system component
-on each platform.
+Application and system capture work without a virtual microphone. For virtual
+devices, install the Python or Rust sender and choose a system package below.
 
-The 0.6.0 development source includes [system installer builds](packaging/README.md)
-for macOS (camera and microphone), Windows 11 x64 (camera) and Debian/Ubuntu
-(device setup commands). The pip commands above use the published 0.5.0 release.
+| System | Download | Setup |
+|---|---|---|
+| macOS 12.3+ on Apple silicon | [Signed and notarized PKG](https://github.com/roomkit-live/roomkit-devices/releases/download/v0.6.0/RoomKit-Devices-0.6.0-macos-arm64.pkg) | Choose the camera, microphone or both. Open RoomKit Devices to enable the camera. Restart for the microphone. |
+| Windows 11 x64 | [Camera MSI (unsigned)](https://github.com/roomkit-live/roomkit-devices/releases/download/v0.6.0/RoomKit-Camera-0.6.0-win-x64.msi) | Installs the camera only. Use a [virtual cable](#windows-cable) for the microphone. |
+| Debian and Ubuntu | [Setup tools (DEB)](https://github.com/roomkit-live/roomkit-devices/releases/download/v0.6.0/roomkit-devices_0.6.0-1_all.deb) | Run `roomkit-devices microphone install` or `roomkit-devices camera install`. The camera needs v4l2loopback. |
+
+See the [installer guide](https://github.com/roomkit-live/roomkit-devices/blob/v0.6.0/packaging/README.md)
+for upgrades and removal. [SHA256SUMS](https://github.com/roomkit-live/roomkit-devices/releases/download/v0.6.0/SHA256SUMS)
+covers the installers and Python packages.
 
 ### Build from source
 
 Download the **Source code** archive from the
-[v0.5.0 release](https://github.com/roomkit-live/roomkit-devices/releases/tag/v0.5.0)
+[v0.6.0 release](https://github.com/roomkit-live/roomkit-devices/releases/tag/v0.6.0)
 for the scripts, examples and native driver sources. To build this checkout, use a Rust toolchain
 supporting edition 2024. On Debian or Ubuntu install `libpulse-dev pkg-config`. Windows
 builds use the MSVC Rust toolchain and the Visual Studio C++ build tools.
@@ -186,7 +188,8 @@ microphone, so relay it: `VirtualMicrophone(passthrough=True)` mixes the default
 
 ### Linux source
 
-Run as the desktop user. The helper loads a null sink named `roomkit_feed` and a
+With the DEB installed, run `roomkit-devices microphone install` as the desktop
+user. From a source checkout, use the script below. The helper loads a null sink named `roomkit_feed` and a
 [remapped source](https://docs.pipewire.org/page_pulse_module_remap_source.html)
 named `roomkit_microphone` in the current audio server. Re-run after a server restart.
 
@@ -197,7 +200,7 @@ python examples/speak.py --tone 3
 
 Choose **RoomKit Microphone** as the call input. The feed is visible as an output.
 Keep other apps off that output since the call hears everything sent to it.
-Run `scripts/microphone-linux.sh uninstall` to remove both devices.
+Run `roomkit-devices microphone uninstall` or `scripts/microphone-linux.sh uninstall` to remove both devices.
 
 ### Windows cable
 
@@ -219,13 +222,13 @@ both endpoints and never falls back to the default speakers.
 
 ### Native Windows microphone
 
-The [Windows 11 x64 WaveRT driver](windows/microphone/README.md) is in
-development for 0.6.0. On a test PC, the driver passed a two-tone WASAPI
+The [Windows 11 x64 WaveRT prototype](https://github.com/roomkit-live/roomkit-devices/blob/v0.6.0/windows/microphone/README.md)
+is available as source code for testing. On a test PC, the driver passed a two-tone WASAPI
 loopback test and Google Meet in Chrome showed the level of a synthesized
 voice. The build produces an unsigned package. Microsoft signing and a
 public installer are pending. The Windows camera MSI installs only the camera.
 
-With the development build and driver installed, select **RoomKit Microphone
+With the test driver installed, select **RoomKit Microphone
 (RoomKit Audio)** in the call. RoomKit finds both devices by their adapter
 name, even when Windows translates the playback name. The driver keeps both
 devices out of the system defaults. Anything an app explicitly plays to the
@@ -237,8 +240,9 @@ RoomKit looks for the complete native pair first, then the VB-CABLE pair.
 
 ### Installing the driver
 
-On macOS open Terminal in the extracted source directory. Building the driver requires Rust with Cargo
-and the Xcode Command Line Tools.
+On Apple silicon, open the [macOS package](#install), choose **RoomKit Microphone**
+and restart the Mac. To build from source instead, open Terminal in the extracted
+source directory. You need Rust with Cargo and the Xcode Command Line Tools.
 
 ```bash
 scripts/driver.sh install     # builds, then copies to /Library/Audio/Plug-Ins/HAL (admin)
@@ -248,8 +252,7 @@ scripts/driver.sh uninstall
 Both restart the audio server (`coreaudiod`): every application's sound stops for a second.
 The driver publishes two devices on one clock: the microphone, and a hidden output —
 "RoomKit Microphone Feed" — that the library plays into and the microphone plays back. Hidden,
-the feed stays out of every device list. The local build is signed for this Mac only
-(ad hoc); a release needs a Developer ID signature and notarization.
+the feed stays out of every device list. The local build is signed for this Mac only.
 
 ## Join a call with RoomKit
 
@@ -342,15 +345,16 @@ Leave the focus out of a session that joins a call: lowering the others would lo
 RoomKit Camera publishes a 1280 × 720 stream at 30 fps without OBS. The native
 sender accepts RGB24, BGR24, I420 and NV12 frames and preserves the aspect ratio.
 
-1. Install `roomkit-devices[video]==0.5.0` and extract the
-   [v0.5.0 source archive](https://github.com/roomkit-live/roomkit-devices/archive/refs/tags/v0.5.0.zip).
-2. From the extracted directory, follow the setup instructions for
+1. Install `roomkit-devices[video]==0.6.0` and extract the
+   [v0.6.0 source archive](https://github.com/roomkit-live/roomkit-devices/archive/refs/tags/v0.6.0.zip) for the examples.
+2. Use the [system package](#install) or follow the source build instructions for
    [macOS](#macos-123-or-later), [Windows](#windows-11-x64) or [Linux](#linux).
 3. [Start the example](#run-a-producer), then select **RoomKit Camera** in your video app.
 
 ### macOS 12.3 or later
 
-Use Xcode and an Apple Developer team with the System Extension capability.
+With the PKG installed, open **RoomKit Devices** and follow step 3 below.
+Building from source requires Xcode and an Apple Developer team with the System Extension capability.
 The signed **RoomKit Devices.app** activates the Core Media I/O extension.
 Use extension 0.2 or later for external frames. Version 0.1 only shows a test card.
 
@@ -385,8 +389,10 @@ See Apple's [camera extension guide](https://developer.apple.com/documentation/c
 
 ### Windows 11 x64
 
-With Visual Studio C++ Build Tools and a Windows 11 SDK installed, build and
-test the Media Foundation source from the checkout.
+Close camera apps and run the [camera MSI](#install) as an administrator.
+If you previously registered the camera with the script, uninstall that
+copy first. To build from source instead, use Visual Studio C++ Build Tools
+and a Windows 11 SDK.
 
 ```powershell
 .\windows\build.cmd
@@ -399,17 +405,20 @@ Run the Python or Rust writer as your usual user. Windows publishes a
 [session camera](https://learn.microsoft.com/en-us/windows/win32/api/mfvirtualcamera/nf-mfvirtualcamera-mfcreatevirtualcamera)
 while the writer is open and may append a localized suffix to the name.
 The source receives NV12 frames over a local pipe. It shows black while waiting
-for frames. After closing readers and writers, use
-`./scripts/camera-windows.ps1 uninstall` as administrator to remove the component.
+for frames. After closing readers and writers, remove an MSI installation via
+**Settings → Apps → Installed apps**. For a manual installation, run
+`./scripts/camera-windows.ps1 uninstall` as administrator.
 
 ### Linux
 
 Install the [v4l2loopback](https://github.com/v4l2loopback/v4l2loopback) module
-for the running kernel, then run `scripts/camera-linux.sh install`. It uses
+for the running kernel, then run `roomkit-devices camera install` with the DEB
+installed or `scripts/camera-linux.sh install` from source. It uses
 `sudo modprobe` to create **RoomKit Camera** until reboot. A writer needs
 read/write access to its video node. With exclusive capabilities, open the
 writer before the browser enumerates cameras. To unload the dedicated module,
-close all users of the device and run `scripts/camera-linux.sh uninstall`.
+close all users of the device and run `roomkit-devices camera uninstall` or
+`scripts/camera-linux.sh uninstall`.
 
 If the module is already in use, pass a dedicated loopback path such as
 `device="/dev/video42"`. The default selects the node named **RoomKit Camera**.

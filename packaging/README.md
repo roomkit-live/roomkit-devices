@@ -1,14 +1,14 @@
 # System installers
 
 These packages install the devices used by [the RoomKit sender](../README.md#install).
-Build from the repository root. All outputs go to `target/installers/` and
-use the Python package version. Build the following 0.6.0 packages from
-the development checkout. The published 0.5.0 wheels are separate.
+Download the packages and `SHA256SUMS` from the [0.6.0 release](https://github.com/roomkit-live/roomkit-devices/releases/tag/v0.6.0).
+Install the Python wheel separately. If you build from the repository root,
+outputs go to `target/installers/` and use the Python package version.
 
 | Package | Installed components |
 | --- | --- |
-| `RoomKit-Devices-0.6.0-macos-arm64.pkg` | Camera activation app and/or audio driver |
-| `RoomKit-Camera-0.6.0-win-x64.msi` | Camera source only |
+| `RoomKit-Devices-0.6.0-macos-arm64.pkg` | Signed and notarized camera activation app and/or audio driver |
+| `RoomKit-Camera-0.6.0-win-x64.msi` | Camera source only, unsigned |
 | `roomkit-devices_0.6.0-1_all.deb` | Setup commands for both devices |
 
 ## macOS on Apple silicon
@@ -66,6 +66,7 @@ first. Omitting the flag also tests passthrough from your physical microphone.
 
 ## Windows 11 x64
 
+The 0.6.0 MSI is unsigned. Check the download against the release checksum.
 Close apps using the camera. If you previously registered it with
 `scripts/camera-windows.ps1`, use that script's `uninstall` action first.
 Run the MSI as an administrator. Start a sender and select **RoomKit Camera**.
@@ -95,13 +96,14 @@ the same three-part version.
 
 ## Debian and Ubuntu
 
-Build with `scripts/package-linux.sh` on Debian or Ubuntu. The architecture-independent
+Download the DEB or build with `scripts/package-linux.sh` on Debian or Ubuntu. The architecture-independent
 package installs the command and the two shell helpers. Use a kernel with a
 compatible v4l2loopback module. Some kernels already ship it. Otherwise install
 `v4l2loopback-dkms` and the matching kernel headers first.
 
 ```bash
-sudo apt install ./target/installers/roomkit-devices_0.6.0-1_all.deb
+# From the directory containing the downloaded package
+sudo apt install ./roomkit-devices_0.6.0-1_all.deb
 roomkit-devices camera install
 roomkit-devices microphone install
 roomkit-devices status
