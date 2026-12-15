@@ -3,7 +3,10 @@
   <Product Id="*" Name="RoomKit Camera" Language="1033" Version="$(var.Version)"
            Manufacturer="RoomKit" UpgradeCode="{36D782BA-86ED-4BA3-8980-97CE3AF0BDE7}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
-    <MajorUpgrade DowngradeErrorMessage="A newer RoomKit Camera is already installed."
+    <!-- Every rebuild gets a new ProductCode. Replace an earlier build of
+         the same three-part version rather than creating a second product. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer RoomKit Camera is already installed."
                   Schedule="afterInstallInitialize" />
     <MediaTemplate EmbedCab="yes" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/roomkit-live/roomkit-devices" />

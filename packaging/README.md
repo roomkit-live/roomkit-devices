@@ -2,8 +2,14 @@
 
 These packages install the devices used by [the RoomKit sender](../README.md#install).
 Build from the repository root. All outputs go to `target/installers/` and
-use the Python package version. The installers are in development and are
-separate from the published 0.5.0 wheels.
+use the Python package version. Build the following 0.6.0 packages from
+the development checkout. The published 0.5.0 wheels are separate.
+
+| Package | Installed components |
+| --- | --- |
+| `RoomKit-Devices-0.6.0-macos-arm64.pkg` | Camera activation app and/or audio driver |
+| `RoomKit-Camera-0.6.0-win-x64.msi` | Camera source only |
+| `roomkit-devices_0.6.0-1_all.deb` | Setup commands for both devices |
 
 ## macOS on Apple silicon
 
@@ -21,7 +27,7 @@ before moving the app to the Trash. Remove the microphone with
 
 ### Build and sign
 
-Use Xcode, Rust and the arm64 Rust target. The app and extension use the
+Use Xcode, Python 3, Rust and the arm64 Rust target. The app and extension use the
 [existing camera signing setup](../README.md#macos-123-or-later). The package
 is restricted to Apple silicon because of the audio driver.
 
@@ -51,6 +57,13 @@ signs the audio driver and package, submits the package to Apple and checks
 the stapled ticket and Gatekeeper assessment before saving the output.
 See [Apple's signing guidance](https://developer.apple.com/documentation/security/resolving-common-notarization-issues).
 
+Every build checks the two upgrade receipts, versions, bundle destinations
+and payloads. On Apple silicon it also previews all three component selections
+in Installer without changing the Mac. With the microphone installed, run
+`cargo run --release --example mic_loopback -- --virtual-only` to verify
+tone playback, silence and interruption. Quit apps using RoomKit Microphone
+first. Omitting the flag also tests passthrough from your physical microphone.
+
 ## Windows 11 x64
 
 Close apps using the camera. If you previously registered it with
@@ -58,7 +71,7 @@ Close apps using the camera. If you previously registered it with
 Run the MSI as an administrator. Start a sender and select **RoomKit Camera**.
 Use **Settings → Apps → Installed apps → RoomKit Camera** to repair or remove
 the camera. The MSI installs the Media Foundation source. Use a
-[virtual cable](../README.md#windows-cable) for microphone output in 0.5.0.
+[virtual cable](../README.md#windows-cable) for microphone output.
 The [native microphone driver](../windows/microphone/README.md) is a
 separate development build.
 
@@ -74,8 +87,11 @@ Alternatively set `WIX_BIN` to the directory containing candle.exe and light.exe
 For Authenticode signing use a developer shell with `signtool.exe` on PATH
 and set `ROOMKIT_SIGN_THUMBPRINT` to the signing certificate thumbprint.
 The script signs and verifies both the DLL and MSI. Without that variable
-it builds an unsigned test package. The MSI test in CI installs, repairs and
-removes the package on an empty machine.
+it builds an unsigned test package. On a disposable Windows runner, CI installs
+a lower-version fixture, upgrades it, rejects a downgrade, repairs a missing
+DLL, replaces a same-version rebuild and tests clean installation and removal.
+WiX reports ICE61 because we explicitly allow replacing an earlier build of
+the same three-part version.
 
 ## Debian and Ubuntu
 
@@ -85,7 +101,7 @@ compatible v4l2loopback module. Some kernels already ship it. Otherwise install
 `v4l2loopback-dkms` and the matching kernel headers first.
 
 ```bash
-sudo apt install ./target/installers/roomkit-devices_0.5.0-1_all.deb
+sudo apt install ./target/installers/roomkit-devices_0.6.0-1_all.deb
 roomkit-devices camera install
 roomkit-devices microphone install
 roomkit-devices status
@@ -105,3 +121,11 @@ sudo apt remove roomkit-devices
 
 The package does not edit boot settings or change default devices. It leaves
 pre-existing loopbacks alone. The helpers refuse to unload a shared module.
+Microphone setup refuses to take over names used by unrelated devices.
+
+On a clean, disposable runner with PulseAudio and sudo, run
+`packaging/linux/test-installer.sh NEW.deb OLD.deb` to test the upgrade,
+rollback after a failed microphone setup, collisions, repeated installation
+and removal, and package purge. Without an older package, the script builds
+a lower-version fixture. It creates an isolated audio server with synthetic
+inputs and outputs.

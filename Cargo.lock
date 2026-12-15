@@ -353,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "roomkit-devices"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cc",
  "libc",
@@ -372,7 +372,7 @@ dependencies = [
 
 [[package]]
 name = "roomkit-devices-py"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "pyo3",
  "roomkit-devices",

@@ -33,9 +33,10 @@ case "$*" in
       fi
     done
     if ! "$found"; then echo "RoomKit Camera is not loaded."; fi
-    if ! sources=$(pactl list short sources 2>/dev/null); then
+    if ! sources=$(pactl list short sources 2>/dev/null) || ! sinks=$(pactl list short sinks 2>/dev/null); then
       echo "No audio session available."
-    elif awk '$2 == "roomkit_microphone" {found=1} END {exit !found}' <<<"$sources"; then
+    elif awk '$2 == "roomkit_microphone" {found=1} END {exit !found}' <<<"$sources" &&
+         awk '$2 == "roomkit_feed" {found=1} END {exit !found}' <<<"$sinks"; then
       echo "RoomKit Microphone is available."
     else
       echo "RoomKit Microphone is not loaded."

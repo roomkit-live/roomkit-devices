@@ -23,7 +23,7 @@ jobs:
       - name: Build and test the native camera without system registration
         if: runner.os == 'macOS'
         run: scripts/camera-macos.sh test
-      - name: Build the camera and test MSI installation, repair and removal
+      - name: Test MSI upgrades, downgrade protection, repair and removal
         if: runner.os == 'Windows'
         run: |
           .\packaging\windows\Get-Wix.ps1
@@ -42,6 +42,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libpulse-dev pulseaudio pulseaudio-utils libportaudio2 kmod
           scripts/package-linux.sh
+          packaging/linux/test-installer.sh target/installers/*.deb
           sudo dpkg -i target/installers/*.deb
       - name: Start the Windows audio service
         if: runner.os == 'Windows'

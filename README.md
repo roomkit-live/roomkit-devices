@@ -39,8 +39,9 @@ For video, follow the [RoomKit Camera setup](#send-roomkit-video-to-a-virtual-ca
 The Python wheel provides the video sender. The camera also needs a system component
 on each platform.
 
-The [system installer guide](packaging/README.md) covers the macOS package,
-Windows camera MSI and Debian/Ubuntu setup tools under development.
+The 0.6.0 development source includes [system installer builds](packaging/README.md)
+for macOS (camera and microphone), Windows 11 x64 (camera) and Debian/Ubuntu
+(device setup commands). The pip commands above use the published 0.5.0 release.
 
 ### Build from source
 
@@ -200,7 +201,7 @@ Run `scripts/microphone-linux.sh uninstall` to remove both devices.
 
 ### Windows cable
 
-For **0.5.0**, install a dedicated virtual audio cable. The default names
+For calls on Windows, install a dedicated virtual audio cable. The default names
 match [VB-CABLE](https://vb-audio.com/Cable/). RoomKit plays to
 `CABLE Input (VB-Audio Virtual Cable)` and the call records from
 `CABLE Output (VB-Audio Virtual Cable)`. For another cable or renamed endpoints,
@@ -491,7 +492,8 @@ uv run pytest -q                             # Python tests
 uv run ruff check . && uv run mypy python    # lint, types
 cargo run --example levels -- us.zoom.xos    # live levels of an app (or a pid)
 uv run python examples/record_app.py --help  # record an app to a WAV file
-cargo run --example mic_loopback             # RoomKit Microphone end to end (driver installed)
+cargo run --example mic_loopback -- --virtual-only  # macOS, synthetic audio only
+cargo run --example mic_loopback             # macOS also tests the real mic, Windows uses tones
 uv run python examples/speak.py --tone 3     # play into RoomKit Microphone
 uv run python examples/speak.py --passthrough --seconds 60   # + relay your microphone
 ```

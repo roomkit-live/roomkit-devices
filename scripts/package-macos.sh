@@ -106,6 +106,7 @@ pkg="$work/$name.pkg"
 productbuild --distribution packaging/macos/Distribution.xml --resources packaging/macos \
   --package-path "$work/packages" ${sign[@]+"${sign[@]}"} "$pkg"
 pkgutil --expand-full "$pkg" "$work/inspect"
+python3 packaging/macos/verify_installer.py "$pkg" "$version"
 packed_app="$work/inspect/Camera.pkg/Payload/Applications/$app"
 packed_audio="$work/inspect/Audio.pkg/Payload/$micdir/$driver"
 cmp "$camera/Contents/MacOS/RoomKit Devices" "$packed_app/Contents/MacOS/RoomKit Devices"
@@ -117,6 +118,8 @@ if [[ $mode == check ]]; then
 fi
 if "$signed"; then
   pkgutil --check-signature "$pkg"
+  codesign --verify --deep --strict "$packed_app"
+  codesign --verify --strict "$packed_audio"
 fi
 if [[ $mode == release ]]; then
   xcrun notarytool submit "$pkg" --keychain-profile "$profile" --wait

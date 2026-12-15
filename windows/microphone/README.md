@@ -33,6 +33,9 @@ Inf2Cat. The output in `target\microphone\package` contains
 the INF or driver requires regenerating the catalog.
 
 Run `windows\microphone\build.cmd test` for just the user-mode tests.
+These include 256 simulated calls with irregular callbacks, long gaps,
+fresh audio after each gap and alternating stream teardown order. Real
+system sleep and resume still need a hardware test.
 Neither command registers a device or changes Windows security settings.
 
 ## Audio path

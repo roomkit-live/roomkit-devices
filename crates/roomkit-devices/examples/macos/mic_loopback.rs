@@ -3,6 +3,7 @@
 //! compares what RoomKit Microphone hears with what the real one does.
 //!
 //!     cargo run --example mic_loopback
+//!     cargo run --example mic_loopback -- --virtual-only
 //!
 //! Needs the driver (`scripts/driver.sh install`) and the microphone permission for the app
 //! running this (the terminal).
@@ -35,6 +36,14 @@ static LEVEL: AtomicU32 = AtomicU32::new(0);
 static REAL: AtomicU32 = AtomicU32::new(0);
 
 pub(super) fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let virtual_only = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => false,
+        [flag] if flag == "--virtual-only" => true,
+        _ => return Err("usage: mic_loopback [--virtual-only]".into()),
+    };
+    if !roomkit_devices::list_virtual_microphone_apps()?.is_empty() {
+        return Err("RoomKit Microphone is in use. Close its readers before testing.".into());
+    }
     let mic = VirtualMicrophone::open(MicrophoneConfig {
         buffer_ms: 500,
         ..Default::default()
@@ -82,6 +91,17 @@ pub(super) fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cleared:  rms {cleared:.4}, underruns {}", mic.underruns());
 
     mic.close();
+    let levels_ok = idle < 0.001
+        && (playing - expected).abs() < expected * 0.1
+        && after < 0.001
+        && cleared < 0.001;
+    if !levels_ok {
+        return Err("unexpected virtual microphone level".into());
+    }
+    if virtual_only {
+        println!("Virtual microphone tone, silence and clear passed.");
+        return Ok(());
+    }
 
     // Passthrough: the real microphone relayed; both should hear the same room.
     let real = list_input_devices()?
@@ -117,13 +137,8 @@ pub(super) fn main() -> Result<(), Box<dyn std::error::Error>> {
     if direct == 0.0 {
         println!("(the real microphone is silent: is the terminal allowed to use it?)");
     }
-    let ok = idle < 0.001
-        && (playing - expected).abs() < expected * 0.1
-        && after < 0.001
-        && cleared < 0.001
-        && relay_ok;
-    println!("{}", if ok { "OK" } else { "FAILED" });
-    if ok {
+    println!("{}", if relay_ok { "OK" } else { "FAILED" });
+    if relay_ok {
         Ok(())
     } else {
         Err("the loopback is off".into())
@@ -189,6 +204,7 @@ impl Listen {
         }
         let status = unsafe { AudioDeviceStart(device, io_proc) };
         if status != 0 {
+            unsafe { AudioDeviceDestroyIOProcID(device, io_proc) };
             return Err(format!("AudioDeviceStart: {status}"));
         }
         Ok(Self { device, io_proc })

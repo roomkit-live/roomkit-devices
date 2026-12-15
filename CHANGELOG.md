@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (unreleased)
 
+- Added system installers for the macOS camera and microphone, Windows 11 camera and Debian/Ubuntu setup tools. The Python and Rust senders remain separate.
+- Added installer checks for upgrades, repair and removal on Windows, and for component selection and upgrade metadata on macOS.
+- Linux microphone setup now refuses conflicting device names and removes its own feed if creating the microphone fails. The Debian tests cover upgrades with an active microphone and repeated setup and removal.
+- Added a macOS `mic_loopback --virtual-only` check that leaves the physical microphone closed.
 - Added a Windows 11 x64 WaveRT virtual microphone for development and testing. The Windows MSI still covers the camera only.
 - Windows detects the native RoomKit Audio pair even with localized endpoint names. Explicit cable settings take priority and VB-CABLE remains supported.
 - Fixed gaps in Windows microphone playback when the audio worker wakes more than 10 ms apart. The native driver also keeps its endpoints out of the system defaults.
